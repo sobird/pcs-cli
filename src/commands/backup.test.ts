@@ -1,0 +1,195 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { readManifest } from '../utils/backup';
+import { runBackup } from './backup';
+import type { UploadablePCS } from './upload';
+
+interface UploadCall {
+  localPath: string;
+  path: string;
+  ondup?: string;
+}
+
+function createFakePcs(options: { failPaths?: Set<string> } = {}) {
+  const uploadCalls: UploadCall[] = [];
+  const pcs: UploadablePCS & { name: string } = {
+    name: 'testapp',
+    async upload(localPath, path, ondup) {
+      if (options.failPaths?.has(path) === true) {
+        throw new Error(`upload failed: ${path}`);
+      }
+      uploadCalls.push({ localPath, path, ondup });
+      return { md5: 'fake-md5' };
+    },
+    async precreate() {
+      throw new Error('unexpected precreate');
+    },
+    async sliceUpload() {
+      throw new Error('unexpected sliceUpload');
+    },
+    async createFile() {
+      throw new Error('unexpected createFile');
+    },
+  };
+  return { pcs, uploadCalls };
+}
+
+const fastRetry = { attempts: 1, baseDelayMs: 0 };
+
+describe('runBackup', () => {
+  let dir: string;
+  let localDir: string;
+  let manifestPath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'pcs-backup-test-'));
+    localDir = join(dir, 'local');
+    manifestPath = join(dir, 'manifests', 'backup.json');
+    mkdirSync(join(localDir, 'sub'), { recursive: true });
+    mkdirSync(join(localDir, '.git'), { recursive: true });
+    writeFileSync(join(localDir, 'a.txt'), 'aaa');
+    writeFileSync(join(localDir, 'sub/b.txt'), 'bbb');
+    writeFileSync(join(localDir, '.git/config'), 'git');
+    writeFileSync(join(localDir, 'debug.log'), 'log');
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('uploads files and writes manifest, then skips unchanged files', async () => {
+    const { pcs, uploadCalls } = createFakePcs();
+
+    const first = await runBackup(pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      manifestPath,
+      retry: fastRetry,
+    });
+
+    expect(first).toMatchObject({
+      remoteRoot: '/backup',
+      total: 2,
+      uploaded: 2,
+      skipped: 0,
+      failed: 0,
+      bytesUploaded: 6,
+    });
+    expect(uploadCalls).toEqual([
+      { localPath: join(localDir, 'a.txt'), path: '/backup/a.txt', ondup: 'overwrite' },
+      { localPath: join(localDir, 'sub/b.txt'), path: '/backup/sub/b.txt', ondup: 'overwrite' },
+    ]);
+    const manifest = readManifest(manifestPath, localDir, '/backup');
+    expect(manifest.entries['a.txt']?.md5).toBe('47bce5c74f589f4867dbd57e9ca9f808');
+    expect(manifest.entries['sub/b.txt']?.md5).toBe('08f8e0260c64418510cefb2b06eee5cd');
+
+    const second = await runBackup(pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      manifestPath,
+      retry: fastRetry,
+    });
+    expect(second).toMatchObject({ total: 2, uploaded: 0, skipped: 2, failed: 0 });
+    expect(uploadCalls).toHaveLength(2);
+  });
+
+  it('skips upload when mtime changes but content md5 is unchanged', async () => {
+    const { pcs, uploadCalls } = createFakePcs();
+    await runBackup(pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      manifestPath,
+      retry: fastRetry,
+    });
+
+    const future = new Date(Date.now() + 5000);
+    utimesSync(join(localDir, 'a.txt'), future, future);
+    const summary = await runBackup(pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      manifestPath,
+      retry: fastRetry,
+    });
+
+    expect(summary).toMatchObject({ uploaded: 0, skipped: 2 });
+    expect(uploadCalls).toHaveLength(2);
+  });
+
+  it('uploads changed content and records update in manifest', async () => {
+    const { pcs, uploadCalls } = createFakePcs();
+    await runBackup(pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      manifestPath,
+      retry: fastRetry,
+    });
+
+    writeFileSync(join(localDir, 'a.txt'), 'aaaa');
+    const summary = await runBackup(pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      manifestPath,
+      retry: fastRetry,
+      concurrency: 2,
+    });
+
+    expect(summary).toMatchObject({ uploaded: 1, skipped: 1, failed: 0 });
+    expect(uploadCalls).toHaveLength(3);
+    expect(uploadCalls[2]).toMatchObject({ path: '/backup/a.txt' });
+    expect(readManifest(manifestPath, localDir, '/backup').entries['a.txt']?.md5).toBe(
+      '74b87337454200d4d33f80c4663dc5e5',
+    );
+  });
+
+  it('reports failures without aborting and resumes them on next run', async () => {
+    const failing = createFakePcs({ failPaths: new Set(['/backup/a.txt']) });
+    const first = await runBackup(failing.pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      manifestPath,
+      retry: fastRetry,
+    });
+
+    expect(first).toMatchObject({ total: 2, uploaded: 1, failed: 1 });
+    expect(first.files.find((file) => file.path === 'a.txt')).toMatchObject({
+      status: 'failed',
+      error: 'upload failed: /backup/a.txt',
+    });
+    expect(readManifest(manifestPath, localDir, '/backup').entries['a.txt']).toBeUndefined();
+    expect(readManifest(manifestPath, localDir, '/backup').entries['sub/b.txt']).toBeDefined();
+
+    const healthy = createFakePcs();
+    const second = await runBackup(healthy.pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      manifestPath,
+      retry: fastRetry,
+    });
+    expect(second).toMatchObject({ uploaded: 1, skipped: 1, failed: 0 });
+    expect(healthy.uploadCalls.map((call) => call.path)).toEqual(['/backup/a.txt']);
+  });
+
+  it('dry-run reports files without uploading or writing manifest', async () => {
+    const { pcs, uploadCalls } = createFakePcs();
+
+    const summary = await runBackup(pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      dryRun: true,
+      manifestPath,
+      concurrency: 2,
+    });
+
+    expect(summary).toMatchObject({ dryRun: true, uploaded: 0, skipped: 0, failed: 0 });
+    expect(summary.files.map((file) => file.status)).toEqual(['planned', 'planned']);
+    expect(uploadCalls).toHaveLength(0);
+    expect(existsSync(manifestPath)).toBe(false);
+  });
+});
+
+// Ensure manifest file is valid JSON for debugging failures.
+it('writes readable manifest json', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pcs-backup-json-'));
+  const localDir = join(dir, 'local');
+  mkdirSync(localDir);
+  writeFileSync(join(localDir, 'x.txt'), 'x');
+  const manifestPath = join(dir, 'manifest.json');
+  const { pcs } = createFakePcs();
+  await runBackup(pcs, localDir, '/backup', { manifestPath, retry: fastRetry });
+  expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toHaveProperty('entries');
+  rmSync(dir, { recursive: true, force: true });
+});

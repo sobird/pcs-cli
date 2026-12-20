@@ -8,6 +8,7 @@ import { glob } from 'glob';
 import { UPLOAD_SLICE_SIZE } from '../services/pcs';
 import type { PCSPrecreateResponse, PCSSliceUploadResponse, PCSUploadCreateResponse } from '../services/pcs';
 import { computeFileSliceMd5s } from '../utils/md5';
+import { type RetryOptions, withRetry } from '../utils/retry';
 
 export type UploadOndup = 'fail' | 'newcopy' | 'overwrite';
 
@@ -44,6 +45,9 @@ export interface UploadLocalOptions {
   sliceSize?: number;
   forceSlice?: boolean;
   ondup?: UploadOndup;
+  quiet?: boolean;
+  sliceConcurrency?: number;
+  retry?: RetryOptions;
 }
 
 export function rtypeOf(ondup: UploadOndup): 0 | 1 | 3 {
@@ -66,20 +70,25 @@ export async function uploadLocalFile(
   const target = join(remote, isAbsolute(file) ? basename(file) : file);
   const ondup = options.ondup ?? 'overwrite';
   const sliceSize = options.sliceSize ?? UPLOAD_SLICE_SIZE;
+  const log = (message: string): void => {
+    if (options.quiet !== true) {
+      console.log(message);
+    }
+  };
 
   if (options.forceSlice !== true && fileStat.size <= sliceSize) {
-    console.log(`${chalk.blueBright('==>')} Uploading ${file}`);
-    await pcs.upload(file, target, ondup);
+    log(`${chalk.blueBright('==>')} Uploading ${file}`);
+    await withRetry(() => pcs.upload(file, target, ondup), options.retry);
     return;
   }
 
   const localMd5s = await computeFileSliceMd5s(file, sliceSize, fileStat.size);
-  console.log(`${chalk.blueBright('==>')} Uploading ${file} (${localMd5s.length} slices)`);
+  log(`${chalk.blueBright('==>')} Uploading ${file} (${localMd5s.length} slices)`);
   const rtype = rtypeOf(ondup);
-  const pre = await pcs.precreate(target, fileStat.size, localMd5s, { rtype });
+  const pre = await withRetry(() => pcs.precreate(target, fileStat.size, localMd5s, { rtype }), options.retry);
 
   if (pre.return_type === 2) {
-    console.log(`${chalk.green('Uploaded')} ${file} (rapid upload)`);
+    log(`${chalk.green('Uploaded')} ${file} (rapid upload)`);
     return;
   }
 
@@ -92,21 +101,44 @@ export async function uploadLocalFile(
   }
 
   const remoteMd5s = [...localMd5s];
-  for (const index of pending) {
+  const uploadSlice = async (index: number): Promise<void> => {
     if (localMd5s[index] === undefined) {
       throw new Error(`precreate requested unknown slice ${index}`);
     }
     const start = index * sliceSize;
     const endExclusive = Math.min(start + sliceSize, fileStat.size);
-    // oxlint-disable-next-line no-await-in-loop
-    const uploaded = await pcs.sliceUpload(target, pre.uploadid, index, file, start, endExclusive);
+    const uploaded = await withRetry(
+      () => pcs.sliceUpload(target, pre.uploadid, index, file, start, endExclusive),
+      options.retry,
+    );
     if (uploaded.md5 !== '') {
       remoteMd5s[index] = uploaded.md5;
     }
+  };
+
+  const concurrency = Math.max(1, Math.floor(options.sliceConcurrency ?? 1));
+  if (concurrency === 1 || pending.length <= 1) {
+    for (const index of pending) {
+      // oxlint-disable-next-line no-await-in-loop
+      await uploadSlice(index);
+    }
+  } else {
+    const queue = [...pending];
+    const worker = async (): Promise<void> => {
+      while (queue.length > 0) {
+        const index = queue.shift();
+        if (index === undefined) {
+          return;
+        }
+        // oxlint-disable-next-line no-await-in-loop
+        await uploadSlice(index);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()));
   }
 
-  await pcs.createFile(target, fileStat.size, pre.uploadid, remoteMd5s, { rtype });
-  console.log(`${chalk.green('Uploaded')} ${file}`);
+  await withRetry(() => pcs.createFile(target, fileStat.size, pre.uploadid, remoteMd5s, { rtype }), options.retry);
+  log(`${chalk.green('Uploaded')} ${file}`);
 }
 
 export const uploadCommand = new Command('upload')

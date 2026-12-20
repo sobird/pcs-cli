@@ -8,7 +8,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
-    "types": ["node", "bun"],
+    "types": ["bun"],
 
     "strict": true,
     "noFallthroughCasesInSwitch": true,

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { PCSPrecreateResponse, PCSSliceUploadResponse, PCSUploadCreateResponse } from '../services/pcs';
+import { PCSApiError } from '../utils/retry';
 import { uploadLocalFile, type UploadablePCS } from './upload';
 
 interface UploadCall {
@@ -230,5 +231,41 @@ describe('uploadLocalFile', () => {
     expect(calls.precreate[0].options).toEqual({ rtype: 1 });
     expect(calls.sliceUpload).toHaveLength(1);
     expect(calls.createFile[0].options).toEqual({ rtype: 1 });
+  });
+
+  it('retries retryable slice failures and supports slice concurrency', async () => {
+    writeFileSync('big.bin', '1234567890');
+    const sliceCalls: number[] = [];
+    const createBlockLists: string[][] = [];
+    let failedOnce = false;
+    const pcs: UploadablePCS = {
+      async upload() {
+        throw new Error('unexpected single upload');
+      },
+      async precreate() {
+        return { errno: 0, uploadid: 'up-1', block_list: [0, 1, 2], return_type: 1 };
+      },
+      async sliceUpload(_path, _uploadid, partseq) {
+        if (!failedOnce) {
+          failedOnce = true;
+          throw new PCSApiError(31034, 'rate limited');
+        }
+        sliceCalls.push(partseq);
+        return { md5: `cloud-${partseq}` };
+      },
+      async createFile(_path, _size, _uploadid, blockList) {
+        createBlockLists.push(blockList);
+        return { errno: 0, fs_id: 1, path: '/remote/big.bin', size: 10 };
+      },
+    };
+
+    await uploadLocalFile(pcs, 'big.bin', '/remote', {
+      sliceSize: 4,
+      sliceConcurrency: 2,
+      retry: { attempts: 2, baseDelayMs: 0 },
+    });
+
+    expect(sliceCalls).toHaveLength(3);
+    expect(createBlockLists).toEqual([['cloud-0', 'cloud-1', 'cloud-2']]);
   });
 });

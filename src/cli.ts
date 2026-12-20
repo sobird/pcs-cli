@@ -23,6 +23,7 @@ import {
   mediaCommand,
   semanticCommand,
   metasCommand,
+  backupCommand,
 } from './commands';
 import { PCSClient } from './services/pcs';
 import { readConfig } from './utils/config';
@@ -89,6 +90,7 @@ program
   .addCommand(mediaCommand)
   .addCommand(semanticCommand)
   .addCommand(metasCommand)
+  .addCommand(backupCommand)
   .addCommand(completionCommand);
 
 program.exitOverride();

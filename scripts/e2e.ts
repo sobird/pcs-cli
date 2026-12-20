@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +58,14 @@ interface UserInfo {
   errno: number;
   uk: number;
   baidu_name: string;
+}
+
+interface BackupSummary {
+  total: number;
+  uploaded: number;
+  skipped: number;
+  failed: number;
+  bytesUploaded: number;
 }
 
 let stepCount = 0;
@@ -248,6 +256,25 @@ async function main(): Promise<void> {
     assert.equal(readFileSync(downloadedSmall, 'utf8'), smallContent);
     assert.equal(statSync(downloadedBig).size, bigSize);
     assert.equal(md5FileSync(downloadedBig), md5FileSync(join(localDir, bigName)));
+
+    step('incremental backup');
+    const backupSource = join(localDir, 'backup-src');
+    const backupManifest = join(localDir, 'backup-manifest.json');
+    mkdirSync(join(backupSource, 'sub'), { recursive: true });
+    writeFileSync(join(backupSource, 'b1.txt'), `backup-1-${token}`);
+    writeFileSync(join(backupSource, 'sub/b2.txt'), `backup-2-${token}`);
+    const backupRemote = `${remoteDir}/backup-src`;
+    const backupFirst = runJson<BackupSummary>(['backup', backupSource, backupRemote, '--manifest', backupManifest]);
+    assert.equal(backupFirst.failed, 0);
+    assert.equal(backupFirst.uploaded, 2);
+    assert.equal(backupFirst.skipped, 0);
+    const backupSecond = runJson<BackupSummary>(['backup', backupSource, backupRemote, '--manifest', backupManifest]);
+    assert.equal(backupSecond.failed, 0);
+    assert.equal(backupSecond.uploaded, 0);
+    assert.equal(backupSecond.skipped, 2);
+    const backupList = runJson<FileItem[]>(['list', backupRemote, '--tree']);
+    assert.ok(backupList.some((item) => item.path.endsWith('backup-src/b1.txt')));
+    assert.ok(backupList.some((item) => item.path.endsWith('backup-src/sub/b2.txt')));
 
     step('batch delete files');
     const deleted = runJson<FileManagerResult>(['rm', `${remoteDir}/moved.txt`, `${remoteDir}/${bigName}`]);

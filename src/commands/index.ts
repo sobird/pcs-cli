@@ -18,3 +18,4 @@ export * from './category';
 export * from './media';
 export * from './semantic';
 export * from './metas';
+export * from './backup';
