@@ -8,9 +8,9 @@
     "pcs",
     "pcs-cli"
   ],
-  "homepage": "https://github.com/sobird/pcs-cli",
+  "homepage": "https://github.com/sobird/pcs",
   "bugs": {
-    "url": "https://github.com/sobird/pcs-cli/issues"
+    "url": "https://github.com/sobird/pcs/issues"
   },
   "license": "MIT",
   "author": {
@@ -18,7 +18,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sobird/pcs-cli.git"
+    "url": "git+https://github.com/sobird/pcs.git"
   },
   "bin": {
     "pcs": "dist/cli.js"
@@ -76,7 +76,7 @@
   "licenses": [
     {
       "type": "MIT",
-      "url": "https://github.com/sobird/pcs-cli/blob/master/LICENSE"
+      "url": "https://github.com/sobird/pcs/blob/master/LICENSE"
     }
   ],
   "readmeFilename": "README.md",

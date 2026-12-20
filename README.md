@@ -380,10 +380,10 @@ src/
 
 [npm]: https://img.shields.io/npm/v/@sobird/pcs.svg
 [npm-url]: https://www.npmjs.com/package/@sobird/pcs
-[build-status]: https://img.shields.io/github/actions/workflow/status/sobird/pcs-cli/ci.yml?label=CI&logo=github
-[build-status-url]: https://github.com/sobird/pcs-cli/actions/workflows/ci.yml
+[build-status]: https://img.shields.io/github/actions/workflow/status/sobird/pcs/ci.yml?label=CI&logo=github
+[build-status-url]: https://github.com/sobird/pcs/actions/workflows/ci.yml
 [license]: https://img.shields.io/npm/l/@sobird/pcs.svg
-[license-url]: https://github.com/sobird/pcs-cli/blob/master/LICENSE
+[license-url]: https://github.com/sobird/pcs/blob/master/LICENSE
 [node]: https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white
 [node-url]: https://nodejs.org/
 [bun]: https://img.shields.io/badge/bun-1.4.5-f9f1e1?logo=bun&logoColor=black

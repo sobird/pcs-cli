@@ -25,7 +25,7 @@ describe('CLI integration', () => {
   let emptyHome: string;
 
   beforeEach(() => {
-    emptyHome = mkdtempSync(join(tmpdir(), 'pcs-cli-test-'));
+    emptyHome = mkdtempSync(join(tmpdir(), 'pcs-test-'));
   });
 
   afterEach(() => {
