@@ -1175,7 +1175,8 @@ export class PCSClient {
   }
 
   public resolve(path: string): string {
-    const resolved = join(this.rootdir, path);
+    const inRoot = path === this.rootdir || path.startsWith(`${this.rootdir}/`);
+    const resolved = inRoot ? join(path) : join(this.rootdir, path);
     return resolved.length > 1 && resolved.endsWith('/') ? resolved.slice(0, -1) : resolved;
   }
 

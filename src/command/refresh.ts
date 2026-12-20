@@ -6,13 +6,13 @@ import { updateConfig } from '../utils/config';
 
 export const refreshCommand = new Command('refresh')
   .description('refresh token')
-  .option('-k, --key <string>', 'app key', '')
-  .option('-s, --secret <string>', 'app secret', '')
+  .option('-k, --key <string>', 'app key')
+  .option('-s, --secret <string>', 'app secret')
   .option('-t --refresh-token <refresh token>', 'refresh token')
   .action(async (options) => {
     const oauth = new DeviceCodeGrant({
-      client_id: options.key,
-      client_secret: options.secret,
+      client_id: options.key ?? '',
+      client_secret: options.secret ?? '',
     });
 
     const tokens = await oauth.refreshToken(options.refreshToken ?? '');

@@ -65,6 +65,14 @@ describe('PCSClient endpoints', () => {
     mock.restore();
   });
 
+  it('resolve accepts both relative and already-resolved paths', () => {
+    const client = new TestPCSClient('myapp', 'token');
+
+    expect(client.resolve('/file.txt')).toBe('/apps/myapp/file.txt');
+    expect(client.resolve('/apps/myapp/file.txt')).toBe('/apps/myapp/file.txt');
+    expect(client.resolve('/')).toBe('/apps/myapp');
+  });
+
   it('delete uses the configured axios instance (baseURL)', async () => {
     const client = new TestPCSClient('myapp', 'token');
     const requests = mockAdapter(client, () => ({ errno: 0 }));
