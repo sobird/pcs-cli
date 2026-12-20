@@ -1,7 +1,6 @@
-import bytes from 'bytes';
 import chalk from 'chalk';
-import cliui from 'cliui';
-import dayjs from 'dayjs';
+
+import { formatBytes } from './bytes';
 
 export interface DisplayFile {
   path: string;
@@ -18,28 +17,23 @@ export function decodePath(value: string): string {
   }
 }
 
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+export function formatTimestamp(unixSeconds: number): string {
+  const date = new Date(unixSeconds * 1000);
+  return `${date.getFullYear()}/${pad2(date.getMonth() + 1)}/${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+}
+
 export function renderFileList<T extends DisplayFile>(items: T[], describe: (item: T) => string): string {
-  const ui = cliui({});
-  items.forEach((item) => {
-    ui.div(
-      {
-        text: chalk.gray(dayjs.unix(item.server_mtime).format('YYYY/MM/DD HH:mm:ss')),
-        width: 22,
-        padding: [0, 0, 0, 0],
-      },
-      {
-        text: bytes(item.size) ?? '',
-        width: 15,
-        align: 'right',
-        padding: [0, 2, 0, 0],
-      },
-      {
-        text: describe(item),
-        padding: [0, 0, 0, 0],
-      },
-    );
-  });
-  return ui.toString();
+  return items
+    .map((item) => {
+      const date = formatTimestamp(item.server_mtime).padEnd(22, ' ');
+      const size = `${formatBytes(item.size).padStart(15, ' ')}  `;
+      return `${chalk.gray(date)}${size}${describe(item)}`;
+    })
+    .join('\n');
 }
 
 export function relativeLabel(pcs: { normalize: (path: string) => string }, item: DisplayFile): string {

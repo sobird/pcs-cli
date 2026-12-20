@@ -1,5 +1,6 @@
 import { progress } from '@clack/prompts';
-import bytes from 'bytes';
+
+import { formatBytes } from './bytes';
 
 export interface ProgressHandle {
   advance: (step: number) => void;
@@ -15,8 +16,8 @@ export function createProgress(total: number, label: string): ProgressHandle | u
   const bar = progress({ max: total, size: 30 });
   let loaded = 0;
   const render = () => {
-    const totalText = bytes(total) ?? String(total);
-    const loadedText = bytes(loaded) ?? String(loaded);
+    const totalText = formatBytes(total);
+    const loadedText = formatBytes(loaded);
     const percent = Math.round((loaded / total) * 100);
     return `${label} ${loadedText}/${totalText} ${percent}%`;
   };

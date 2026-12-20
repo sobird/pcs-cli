@@ -1,7 +1,7 @@
 import { progress } from '@clack/prompts';
-import bytes from 'bytes';
 import { Command } from 'commander';
 
+import { formatBytes } from '../utils/bytes';
 import { isJsonMode, printJson } from '../utils/output';
 
 export const quotaCommand = new Command('quota')
@@ -17,7 +17,7 @@ export const quotaCommand = new Command('quota')
 
     const { quota, used } = result;
     const percent = quota > 0 ? Math.round((used / quota) * 100) : 0;
-    const label = `${bytes(used)}/${bytes(quota)} ${percent}%`;
+    const label = `${formatBytes(used)}/${formatBytes(quota)} ${percent}%`;
     if (process.stdout.isTTY !== true) {
       console.log(label);
       return;
