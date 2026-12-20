@@ -34,8 +34,18 @@ Commands:
   list|ll [options] [path]                list directory contents
   upload [options] [pattern] [remote]     upload local file
   download|dl [options] [remote] [local]  download remote file
-  delete|rm [options] <remote>            delete remote file
+  delete|rm [options] <remote...>         delete remote file(s)
   fetch [options] <url> [remote]          offline download
+  search [options] <key>                  search remote files by keyword
+  mkdir [options] <path>                  create remote directory
+  move [options] <source> <dest>          move remote file or directory
+  copy|cp [options] <source> <dest>       copy remote file or directory
+  rename [options] <path> <newname>       rename remote file or directory
+  user|whoami [options]                   get current user info
+  category [options] <category>           list files by category
+  media [options] <type>                  list files by media type
+  semantic [options] <query>              semantic search remote files
+  metas [options] <fsids...>              query file info by fsid(s)
   completion [options] [shell]            generate shell completion script
   help [command]                          display help for command
 ```
@@ -124,11 +134,17 @@ pcs meta
 
 ### list
 
-获取指定目录下的文件列表。
+获取指定目录下的文件列表（接口返回的路径/文件名会自动 URL 解码）。
+
+支持的选项：`--tree`（递归列出整个子树，自动按 cursor 翻页）、`--start`、`--limit`（1-1000）、`--order name|time|size`、`--desc`、`--folder`。
 
 ```sh
 # 不指定路径，默认使用应用的根路径
 pcs list
+# 分页 + 按大小降序
+pcs list /docs --start 0 --limit 100 --order size --desc
+# 递归列出子树
+pcs list /docs --tree
 2023/11/13 13:40:12          1MB  split23.mp4
 2023/11/13 13:40:14          1MB  split22.mp4
 2023/11/13 13:40:15         107B  package.json
@@ -138,11 +154,24 @@ pcs list
 
 ### upload
 
-上传文件
+上传文件。小于等于 4MB 的文件走单步上传，大文件自动走三步分片上传（`precreate` → `superfile2` 分片上传 → `create` 合并，分片固定 4MB，MD5 串行计算）：
 
 ```sh
 # 不指定本地文件路径，默认上传当前目录下的所有文件
 pcs upload
+# 重名策略：fail | newcopy | overwrite（默认 overwrite）
+pcs upload --ondup newcopy
+# 小文件也强制走三步分片上传
+pcs upload --force-slice
+```
+
+### download
+
+通过 `filemetas` 获取下载直链 dlink 后流式下载（不再使用旧版下载接口）：
+
+```sh
+# 不指定远程文件路径，默认下载远程根目录下的所有文件（递归子目录）
+pcs download
 ```
 
 ### download
@@ -156,10 +185,10 @@ pcs download
 
 ### delete
 
-删除远程文件
+删除远程文件（支持一次删除多个）：
 
 ```sh
-pcs rm
+pcs rm /a.txt /b.txt
 ```
 
 ### fetch
@@ -168,6 +197,90 @@ pcs rm
 
 ```sh
 pcs fetch <url> [remote]
+```
+
+### search
+
+按关键词搜索远程文件：
+
+```sh
+pcs search report
+pcs search jpg -d /photos -c 3
+pcs search report --no-recursive
+```
+
+搜索结果最多返回 500 条（平台固定限制），`--no-recursive` 可只搜索当前目录。
+
+### mkdir
+
+创建远程目录：
+
+```sh
+pcs mkdir /docs
+pcs mkdir /docs --rtype 1
+```
+
+### move / copy / rename
+
+移动、复制、重命名远程文件或目录：
+
+```sh
+pcs move /a.txt /backup
+pcs move /a.txt /backup --newname b.txt --ondup overwrite
+pcs copy /a.txt /backup
+pcs cp /a.txt /backup --newname copy.txt
+pcs rename /a.txt b.txt
+```
+
+### category
+
+按分类列出文件（1 视频、2 音频、3 图片、4 文档、5 应用、6 其他、7 种子，支持逗号分隔多个分类）：
+
+```sh
+pcs category 3
+pcs category 4 -d /docs --ext docx,pdf --limit 50
+pcs category 3 --no-recursive
+```
+
+### media
+
+按媒体类型列出文件（`imagelist` / `videolist` / `doclist` / `btlist`，使用 `page`/`num` 分页）：
+
+```sh
+pcs media images -d /photos --page 1 --num 100
+pcs media videos --no-recursive
+pcs media docs
+pcs media torrents
+```
+
+### semantic
+
+语义搜索（自然语言，走 `/xpan/unisearch`，`scene=mcpserver`，默认 `search_type=2`）：
+
+```sh
+pcs semantic "找去年的合同"
+pcs semantic "旅行照片" -c 3 -n 50
+pcs semantic "report" --search-type 1
+```
+
+> 注意：接口返回 `errno=0` 但列表为空，可能表示应用没有语义搜索权限。
+
+### metas
+
+按 `fs_id` 查询文件信息（`/xpan/multimedia?method=filemetas`），支持 `--dlink`、`--thumb`、`--extra`：
+
+```sh
+pcs metas 123456789
+pcs metas 123456789 987654321 --dlink
+```
+
+### user
+
+查看当前授权用户信息：
+
+```sh
+pcs user
+pcs whoami
 ```
 
 ### completion

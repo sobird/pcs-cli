@@ -1,0 +1,58 @@
+import chalk from 'chalk';
+import { Command } from 'commander';
+
+import type { PCSMediaListType } from '../services/pcs';
+import { relativeLabel, renderFileList } from '../utils/display';
+
+function resolveMediaType(value: string): PCSMediaListType {
+  switch (value) {
+    case 'images':
+    case 'imagelist':
+      return 'imagelist';
+    case 'videos':
+    case 'videolist':
+      return 'videolist';
+    case 'docs':
+    case 'doclist':
+      return 'doclist';
+    case 'torrents':
+    case 'btlist':
+      return 'btlist';
+    default:
+      throw new Error(`Invalid media type: ${value}. Expected one of: images, videos, docs, torrents`);
+  }
+}
+
+export const mediaCommand = new Command('media')
+  .description('list files by media type')
+  .argument('<type>', 'media type: images, videos, docs, torrents')
+  .option('-d, --dir <path>', 'parent directory', '/')
+  .option('--page <number>', 'page number (from 1)', Number)
+  .option('-n, --num <number>', 'items per page', Number)
+  .option('--order <field>', 'sort field: name, time, size')
+  .option('--desc', 'sort descending')
+  .option('--no-recursive', 'list current directory only')
+  .option('-t --token <token>', 'access token')
+  .action(async (type, options, { pcs }) => {
+    const mediaType = resolveMediaType(type);
+    const order = options.order;
+    if (order !== undefined && order !== 'name' && order !== 'time' && order !== 'size') {
+      throw new Error(`Invalid order: ${order}. Expected one of: name, time, size`);
+    }
+
+    const files = await pcs.mediaList(mediaType, {
+      parentPath: options.dir,
+      page: options.page,
+      num: options.num,
+      order,
+      desc: options.desc,
+      recursion: options.recursive,
+    });
+
+    if (files.length === 0) {
+      console.log(chalk.yellow('No matching files'));
+      return;
+    }
+
+    console.log(renderFileList(files, (item) => relativeLabel(pcs, item)));
+  });

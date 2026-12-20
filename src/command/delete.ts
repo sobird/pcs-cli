@@ -4,11 +4,11 @@ import prompts from 'prompts';
 
 export const deleteCommand = new Command('delete')
   .alias('rm')
-  .description('delete remote file')
-  .argument('<remote>', 'remote path')
+  .description('delete remote file(s)')
+  .argument('<remote...>', 'remote paths')
   .option('-t --token <token>', 'access token')
-  .action(async (remote, options, { pcs }) => {
-    if (pcs.resolve(remote) === pcs.resolve('/')) {
+  .action(async (remotes, options, { pcs }) => {
+    if (remotes.some((remote) => pcs.resolve(remote) === pcs.resolve('/'))) {
       console.log(
         chalk.redBright('You are about to delete the root directory of the application, which will lose all data'),
       );
@@ -24,5 +24,6 @@ export const deleteCommand = new Command('delete')
       }
     }
 
-    await pcs['delete'](remote);
+    await pcs.deleteMany(remotes);
+    console.log(`${chalk.green('Deleted')} ${remotes.join(', ')}`);
   });

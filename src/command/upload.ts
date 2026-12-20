@@ -1,52 +1,112 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import os from 'node:os';
+import { statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { glob } from 'glob';
 
-import type { PCSUploadResponse } from '../services/pcs';
-import { splitFile } from '../utils';
+import { UPLOAD_SLICE_SIZE } from '../services/pcs';
+import type { PCSPrecreateResponse, PCSSliceUploadResponse, PCSUploadCreateResponse } from '../services/pcs';
+import { computeFileSliceMd5s } from '../utils/md5';
+
+export type UploadOndup = 'fail' | 'newcopy' | 'overwrite';
+
+export function isUploadOndup(value: string): value is UploadOndup {
+  return value === 'fail' || value === 'newcopy' || value === 'overwrite';
+}
 
 export interface UploadablePCS {
-  upload: (localPath: string, path: string, ondup?: string, type?: string) => Promise<PCSUploadResponse>;
-  createSuperFile: (path: string, param: object) => Promise<unknown>;
+  upload: (localPath: string, path: string, ondup?: string, type?: string) => Promise<{ md5: string }>;
+  precreate: (
+    path: string,
+    size: number,
+    blockList: string[],
+    options?: { rtype?: 0 | 1 | 2 | 3 },
+  ) => Promise<PCSPrecreateResponse>;
+  sliceUpload: (
+    path: string,
+    uploadid: string,
+    partseq: number,
+    localPath: string,
+    start: number,
+    endExclusive: number,
+  ) => Promise<PCSSliceUploadResponse>;
+  createFile: (
+    path: string,
+    size: number,
+    uploadid: string,
+    blockList: string[],
+    options?: { rtype?: 0 | 1 | 2 | 3 },
+  ) => Promise<PCSUploadCreateResponse>;
+}
+
+export interface UploadLocalOptions {
+  sliceSize?: number;
+  forceSlice?: boolean;
+  ondup?: UploadOndup;
+}
+
+export function rtypeOf(ondup: UploadOndup): 0 | 1 | 3 {
+  if (ondup === 'overwrite') {
+    return 3;
+  }
+  if (ondup === 'newcopy') {
+    return 1;
+  }
+  return 0;
 }
 
 export async function uploadLocalFile(
   pcs: UploadablePCS,
   file: string,
   remote: string,
-  bytes: number,
-  tempRoot: string = os.tmpdir(),
+  options: UploadLocalOptions = {},
 ): Promise<void> {
   const fileStat = statSync(file);
+  const target = join(remote, file);
+  const ondup = options.ondup ?? 'overwrite';
+  const sliceSize = options.sliceSize ?? UPLOAD_SLICE_SIZE;
 
-  if (Number.isInteger(bytes) && fileStat.size > bytes) {
-    mkdirSync(tempRoot, { recursive: true });
-    const workDir = mkdtempSync(join(tempRoot, 'pcs-cli-'));
-    try {
-      const pieces = await splitFile(file, bytes, workDir);
-      const blocks: string[] = [];
-
-      console.log(`${chalk.blueBright('==>')} Uploading ${file} (split into ${pieces.length} parts)`);
-
-      for (const piece of pieces) {
-        const { md5 } = await pcs.upload(piece, '', 'overwrite', 'tmpfile');
-        blocks.push(md5);
-      }
-      await pcs.createSuperFile(join(remote, file), {
-        block_list: blocks,
-      });
-    } finally {
-      rmSync(workDir, { recursive: true, force: true });
-    }
+  if (options.forceSlice !== true && fileStat.size <= sliceSize) {
+    console.log(`${chalk.blueBright('==>')} Uploading ${file}`);
+    await pcs.upload(file, target, ondup);
     return;
   }
 
-  console.log(`${chalk.blueBright('==>')} Uploading ${file}`);
-  await pcs.upload(file, join(remote, file), 'overwrite');
+  const localMd5s = await computeFileSliceMd5s(file, sliceSize, fileStat.size);
+  console.log(`${chalk.blueBright('==>')} Uploading ${file} (${localMd5s.length} slices)`);
+  const rtype = rtypeOf(ondup);
+  const pre = await pcs.precreate(target, fileStat.size, localMd5s, { rtype });
+
+  if (pre.return_type === 2) {
+    console.log(`${chalk.green('Uploaded')} ${file} (rapid upload)`);
+    return;
+  }
+
+  // An empty block_list from precreate means slice 0 only, not "nothing to upload".
+  let pending = pre.block_list;
+  if (pending === undefined) {
+    pending = localMd5s.map((_, index) => index);
+  } else if (pending.length === 0) {
+    pending = [0];
+  }
+
+  const remoteMd5s = [...localMd5s];
+  for (const index of pending) {
+    if (localMd5s[index] === undefined) {
+      throw new Error(`precreate requested unknown slice ${index}`);
+    }
+    const start = index * sliceSize;
+    const endExclusive = Math.min(start + sliceSize, fileStat.size);
+    // oxlint-disable-next-line no-await-in-loop
+    const uploaded = await pcs.sliceUpload(target, pre.uploadid, index, file, start, endExclusive);
+    if (uploaded.md5 !== '') {
+      remoteMd5s[index] = uploaded.md5;
+    }
+  }
+
+  await pcs.createFile(target, fileStat.size, pre.uploadid, remoteMd5s, { rtype });
+  console.log(`${chalk.green('Uploaded')} ${file}`);
 }
 
 export const uploadCommand = new Command('upload')
@@ -54,15 +114,19 @@ export const uploadCommand = new Command('upload')
   .argument('[pattern]', 'glob pattern', '*')
   .argument('[remote]', 'remote path', sep)
   .option('-t --token [token]', 'access token')
-  .option('-b --bytes <number>', 'split upload bytes size', Number, 1073741824)
+  .option('--ondup <strategy>', 'duplicate strategy: fail, newcopy, overwrite', 'overwrite')
+  .option('--force-slice', 'force three-step slice upload for small files')
   .action(async (pattern, remote, options, { pcs }) => {
+    const { ondup } = options;
+    if (!isUploadOndup(ondup)) {
+      throw new Error(`Invalid ondup strategy: ${ondup}. Expected one of: fail, newcopy, overwrite`);
+    }
+
     const files = await glob(pattern, {
       nodir: true,
     });
-    const { bytes } = options;
-    const temp = join(os.tmpdir(), 'pcs-cli');
-
     for (const file of files) {
-      await uploadLocalFile(pcs, file, remote, bytes, temp);
+      // oxlint-disable-next-line no-await-in-loop
+      await uploadLocalFile(pcs, file, remote, { ondup, forceSlice: options.forceSlice === true });
     }
   });

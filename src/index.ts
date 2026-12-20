@@ -13,6 +13,16 @@ import {
   refreshCommand,
   uploadCommand,
   completionCommand,
+  searchCommand,
+  mkdirCommand,
+  moveCommand,
+  copyCommand,
+  renameCommand,
+  userCommand,
+  categoryCommand,
+  mediaCommand,
+  semanticCommand,
+  metasCommand,
 } from './command';
 import { PCSClient } from './services/pcs';
 import { link } from './utils';
@@ -68,6 +78,16 @@ program
   .addCommand(uploadCommand)
   .addCommand(refreshCommand)
   .addCommand(downloadCommand)
+  .addCommand(searchCommand)
+  .addCommand(mkdirCommand)
+  .addCommand(moveCommand)
+  .addCommand(copyCommand)
+  .addCommand(renameCommand)
+  .addCommand(userCommand)
+  .addCommand(categoryCommand)
+  .addCommand(mediaCommand)
+  .addCommand(semanticCommand)
+  .addCommand(metasCommand)
   .addCommand(completionCommand);
 
 program.exitOverride();

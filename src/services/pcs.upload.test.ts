@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 
 interface Captured {
+  hostname?: string;
   path?: string;
   chunks: Buffer[];
 }
@@ -29,9 +30,11 @@ class FakeRequest extends Writable {
   }
 }
 
-const requestMock = mock((_options: { path?: string }, _callback?: ResponseCallback): FakeRequest => {
-  throw new Error('request mock is not configured');
-});
+const requestMock = mock(
+  (_options: { hostname?: string; path?: string }, _callback?: ResponseCallback): FakeRequest => {
+    throw new Error('request mock is not configured');
+  },
+);
 
 await mock.module('node:https', () => ({
   default: { request: requestMock },
@@ -46,7 +49,8 @@ function setupRequest() {
   let onResponse: ResponseCallback | undefined;
 
   requestMock.mockClear();
-  requestMock.mockImplementation((options: { path?: string }, callback?: ResponseCallback) => {
+  requestMock.mockImplementation((options: { hostname?: string; path?: string }, callback?: ResponseCallback) => {
+    captured.hostname = options.hostname;
     captured.path = options.path;
     onResponse = callback;
     req = new FakeRequest(captured);
@@ -130,6 +134,33 @@ describe('PCSClient.upload', () => {
         }),
       ]),
     ).resolves.toBe('rejected:network down');
+  });
+
+  it('sliceUpload posts a slice to d.pcs.baidu.com superfile2', async () => {
+    writeFileSync(file, 'hello world');
+    const fake = setupRequest();
+    const client = new Client('myapp', 'token');
+    const promise = client.sliceUpload('/big.bin', 'up-1', 2, file, 0, 5);
+    await flushRequestEnd(fake.getReq());
+
+    const res = new EventEmitter();
+    fake.respond(res);
+    res.emit('data', Buffer.from(JSON.stringify({ md5: 'cloud-md5' })));
+    res.emit('end');
+
+    await expect(promise).resolves.toMatchObject({ md5: 'cloud-md5' });
+    expect(fake.captured.hostname).toBe('d.pcs.baidu.com');
+    const url = new URL(`https://example.com${fake.captured.path ?? ''}`);
+    expect(url.pathname).toBe('/rest/2.0/pcs/superfile2');
+    expect(url.searchParams.get('method')).toBe('upload');
+    expect(url.searchParams.get('type')).toBe('tmpfile');
+    expect(url.searchParams.get('path')).toBe('/apps/myapp/big.bin');
+    expect(url.searchParams.get('uploadid')).toBe('up-1');
+    expect(url.searchParams.get('partseq')).toBe('2');
+    expect(url.searchParams.get('access_token')).toBe('token');
+    const body = Buffer.concat(fake.captured.chunks).toString('utf8');
+    expect(body).toContain('hello');
+    expect(body).not.toContain('world');
   });
 
   it('does not allow the remote path to inject multipart headers', async () => {

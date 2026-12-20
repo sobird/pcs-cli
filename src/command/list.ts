@@ -1,42 +1,56 @@
-import bytes from 'bytes';
-import chalk from 'chalk';
-import cliui from 'cliui';
+import { basename } from 'node:path/posix';
+
 import { Command } from 'commander';
-import dayjs from 'dayjs';
+
+import { decodePath, relativeLabel, renderFileList } from '../utils/display';
 
 export const listCommand = new Command('list')
   .description('list directory contents')
   .argument('[path]', 'path', '/')
   .alias('ll')
   .option('-t --token <token>', 'access token')
+  .option('--tree', 'recursively list subdirectories')
+  .option('--start <number>', 'pagination start', Number, 0)
+  .option('-l, --limit <number>', 'max results (1-1000)', Number)
+  .option('--order <field>', 'sort field: name, time, size')
+  .option('--desc', 'sort descending')
+  .option('--folder', 'only list folders')
   .action(async (path, options, { pcs }) => {
-    const ui = cliui({});
-    const { list } = await pcs.list(path);
+    const order = options.order;
+    if (order !== undefined && order !== 'name' && order !== 'time' && order !== 'size') {
+      throw new Error(`Invalid order: ${order}. Expected one of: name, time, size`);
+    }
 
-    list.map((item) => {
-      const { server_mtime, size, server_filename, isdir } = item;
-      const filename = isdir === 1 ? chalk.blueBright(server_filename) : server_filename;
+    if (options.tree) {
+      const files = await pcs.listTree(path, {
+        order,
+        desc: options.desc,
+        limit: options.limit,
+      });
+      if (files.length === 0) {
+        console.log('Empty directory');
+        return;
+      }
+      console.log(renderFileList(files, (item) => relativeLabel(pcs, item)));
+      return;
+    }
 
-      ui.div(
-        {
-          text: chalk.gray(dayjs.unix(server_mtime).format('YYYY/MM/DD HH:mm:ss')),
-          width: 22,
-          padding: [0, 0, 0, 0],
-        },
-        {
-          text: bytes(size) ?? '',
-          width: 15,
-          align: 'right',
-          padding: [0, 2, 0, 0],
-        },
-        {
-          text: filename,
-          padding: [0, 0, 0, 0],
-        },
-      );
-
-      return item;
+    const { list } = await pcs.list(path, {
+      start: options.start,
+      limit: options.limit,
+      order,
+      desc: options.desc,
+      folder: options.folder,
     });
 
-    console.log(ui.toString());
+    console.log(
+      renderFileList(list, (item) => {
+        const decodedPath = decodePath(item.path);
+        const rawName =
+          item.server_filename !== undefined && item.server_filename !== ''
+            ? item.server_filename
+            : basename(decodedPath);
+        return decodePath(rawName);
+      }),
+    );
   });

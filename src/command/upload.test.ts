@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
-import type { PCSUploadResponse } from '../services/pcs';
+import type { PCSPrecreateResponse, PCSSliceUploadResponse, PCSUploadCreateResponse } from '../services/pcs';
 import { uploadLocalFile, type UploadablePCS } from './upload';
 
 interface UploadCall {
@@ -13,50 +13,105 @@ interface UploadCall {
   type?: string;
 }
 
-interface SuperCall {
+interface PrecreateCall {
   path: string;
-  param: unknown;
+  size: number;
+  blockList: string[];
+  options?: { rtype?: number };
 }
 
-function createPcs() {
-  const uploadCalls: UploadCall[] = [];
-  const superCalls: SuperCall[] = [];
+interface SliceUploadCall {
+  path: string;
+  uploadid: string;
+  partseq: number;
+  localPath: string;
+  start: number;
+  endExclusive: number;
+}
+
+interface CreateFileCall {
+  path: string;
+  size: number;
+  uploadid: string;
+  blockList: string[];
+  options?: { rtype?: number };
+}
+
+function createPcs(overrides: Partial<PCSPrecreateResponse> = {}) {
+  const calls: {
+    upload: UploadCall[];
+    precreate: PrecreateCall[];
+    sliceUpload: SliceUploadCall[];
+    createFile: CreateFileCall[];
+  } = {
+    upload: [],
+    precreate: [],
+    sliceUpload: [],
+    createFile: [],
+  };
+
   const pcs: UploadablePCS = {
     async upload(localPath, path, ondup, type) {
-      uploadCalls.push({
+      calls.upload.push({
         localPath,
         path,
         ondup,
         type,
       });
-      const response: PCSUploadResponse = {
-        ctime: 0,
-        fs_id: 0,
-        md5: `md5-${basename(localPath)}`,
-        mtime: 0,
-        path,
-        size: 0,
-        request_id: 0,
-      };
-      return response;
+      return { md5: 'single-md5' };
     },
-    async createSuperFile(path, param) {
-      superCalls.push({ path, param });
-      return {};
+    async precreate(path, size, blockList, options) {
+      calls.precreate.push({
+        path,
+        size,
+        blockList,
+        options,
+      });
+      return {
+        errno: 0,
+        uploadid: 'up-1',
+        block_list: [],
+        return_type: 1,
+        ...overrides,
+      };
+    },
+    async sliceUpload(path, uploadid, partseq, localPath, start, endExclusive) {
+      calls.sliceUpload.push({
+        path,
+        uploadid,
+        partseq,
+        localPath,
+        start,
+        endExclusive,
+      });
+      return { md5: `cloud-${partseq}` } as PCSSliceUploadResponse;
+    },
+    async createFile(path, size, uploadid, blockList, options) {
+      calls.createFile.push({
+        path,
+        size,
+        uploadid,
+        blockList,
+        options,
+      });
+      return {
+        errno: 0,
+        fs_id: 1,
+        path,
+        size,
+      } as PCSUploadCreateResponse;
     },
   };
-  return { pcs, uploadCalls, superCalls };
+  return { pcs, calls };
 }
 
 describe('uploadLocalFile', () => {
   let dir: string;
-  let tempDir: string;
   let originalCwd: string;
 
   beforeEach(() => {
     originalCwd = process.cwd();
     dir = mkdtempSync(join(tmpdir(), 'pcs-upload-test-'));
-    tempDir = join(dir, 'temp');
     process.chdir(dir);
   });
 
@@ -65,47 +120,98 @@ describe('uploadLocalFile', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('large file only uploads chunks and creates the super file once', async () => {
-    writeFileSync(join(dir, 'big.bin'), '1234567890');
-    const { pcs, uploadCalls, superCalls } = createPcs();
+  it('small file uses single-step upload when it fits in one slice', async () => {
+    writeFileSync('small.txt', 'hello');
+    const { pcs, calls } = createPcs();
 
-    await uploadLocalFile(pcs, 'big.bin', '/remote', 4, tempDir);
+    await uploadLocalFile(pcs, 'small.txt', '/remote', { sliceSize: 10 });
 
-    expect(uploadCalls).toHaveLength(3);
-    expect(uploadCalls.map((call) => [call.path, call.type, call.ondup])).toEqual([
-      ['', 'tmpfile', 'overwrite'],
-      ['', 'tmpfile', 'overwrite'],
-      ['', 'tmpfile', 'overwrite'],
-    ]);
-    expect(superCalls).toEqual([
+    expect(calls.precreate).toHaveLength(0);
+    expect(calls.sliceUpload).toHaveLength(0);
+    expect(calls.createFile).toHaveLength(0);
+    expect(calls.upload).toEqual([
       {
-        path: '/remote/big.bin',
-        param: {
-          block_list: ['md5-big.bin.1', 'md5-big.bin.2', 'md5-big.bin.3'],
-        },
+        localPath: 'small.txt',
+        path: '/remote/small.txt',
+        ondup: 'overwrite',
+        type: undefined,
       },
     ]);
-
-    // The full original file must NOT be uploaded again after chunked upload.
-    expect(uploadCalls.some((call) => call.localPath === 'big.bin')).toBe(false);
-
-    // Temp chunk files are cleaned up.
-    expect(existsSync(tempDir) ? readdirSync(tempDir) : []).toEqual([]);
   });
 
-  it('small file uploads directly without chunking', async () => {
-    writeFileSync(join(dir, 'small.bin'), 'ab');
-    const { pcs, uploadCalls, superCalls } = createPcs();
+  it('large file uses precreate, uploads only missing slices and creates with cloud md5s', async () => {
+    writeFileSync('big.bin', '1234567890');
+    const { pcs, calls } = createPcs({ block_list: [1] });
 
-    await uploadLocalFile(pcs, 'small.bin', '/remote', 4, tempDir);
+    await uploadLocalFile(pcs, 'big.bin', '/remote', { sliceSize: 4 });
 
-    expect(superCalls).toHaveLength(0);
-    expect(uploadCalls).toHaveLength(1);
-    expect(uploadCalls[0]).toMatchObject({
-      localPath: 'small.bin',
-      path: '/remote/small.bin',
-      ondup: 'overwrite',
+    expect(calls.upload).toHaveLength(0);
+    expect(calls.precreate).toEqual([
+      {
+        path: '/remote/big.bin',
+        size: 10,
+        blockList: [
+          '81dc9bdb52d04dc20036dbd8313ed055',
+          '674f3c2c1a8a6f90461e8a66fb5550ba',
+          '8613985ec49eb8f757ae6439e879bb2a',
+        ],
+        options: { rtype: 3 },
+      },
+    ]);
+    expect(calls.sliceUpload).toEqual([
+      {
+        path: '/remote/big.bin',
+        uploadid: 'up-1',
+        partseq: 1,
+        localPath: 'big.bin',
+        start: 4,
+        endExclusive: 8,
+      },
+    ]);
+    expect(calls.createFile).toEqual([
+      {
+        path: '/remote/big.bin',
+        size: 10,
+        uploadid: 'up-1',
+        blockList: ['81dc9bdb52d04dc20036dbd8313ed055', 'cloud-1', '8613985ec49eb8f757ae6439e879bb2a'],
+        options: { rtype: 3 },
+      },
+    ]);
+  });
+
+  it('treats an empty precreate block_list as slice 0', async () => {
+    writeFileSync('big.bin', '1234567890');
+    const { pcs, calls } = createPcs({ block_list: [] });
+
+    await uploadLocalFile(pcs, 'big.bin', '/remote', { sliceSize: 4 });
+
+    expect(calls.sliceUpload.map((call) => call.partseq)).toEqual([0]);
+  });
+
+  it('stops after precreate when rapid upload succeeds', async () => {
+    writeFileSync('big.bin', '1234567890');
+    const { pcs, calls } = createPcs({ return_type: 2, uploadid: '' });
+
+    await uploadLocalFile(pcs, 'big.bin', '/remote', { sliceSize: 4 });
+
+    expect(calls.precreate).toHaveLength(1);
+    expect(calls.sliceUpload).toHaveLength(0);
+    expect(calls.createFile).toHaveLength(0);
+    expect(calls.upload).toHaveLength(0);
+  });
+
+  it('maps ondup newcopy to rtype 1 and forces slices when requested', async () => {
+    writeFileSync('small.txt', 'hello');
+    const { pcs, calls } = createPcs({ block_list: [0] });
+
+    await uploadLocalFile(pcs, 'small.txt', '/remote', {
+      sliceSize: 100,
+      forceSlice: true,
+      ondup: 'newcopy',
     });
-    expect(uploadCalls[0].type).toBeUndefined();
+
+    expect(calls.precreate[0].options).toEqual({ rtype: 1 });
+    expect(calls.sliceUpload).toHaveLength(1);
+    expect(calls.createFile[0].options).toEqual({ rtype: 1 });
   });
 });
