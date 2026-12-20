@@ -7,8 +7,8 @@ import prompts, { type PromptObject } from 'prompts';
 
 import { DeviceCodeGrant, ImplicitGrant } from '../services/auth';
 import { link } from '../utils';
+import { writeConfig } from '../utils/config';
 import { PCS_CONF } from '../utils/constants';
-import { writeJSON } from '../utils/json';
 
 async function getAccessTokenByImplicitGrant(options: ReturnType<typeof initCommand.opts>) {
   const oauth = new ImplicitGrant({
@@ -28,11 +28,14 @@ async function getAccessTokenByImplicitGrant(options: ReturnType<typeof initComm
     type: 'text',
     name: 'accessToken',
     message: 'access token',
-  }) as { accessToken: string };
+  }) as { accessToken?: string };
 
-  if (accessToken !== '') {
-    await writeJSON(PCS_CONF, { ...options, access_token: accessToken });
+  if (accessToken === undefined || accessToken === '') {
+    return;
   }
+
+  await writeConfig({ ...options, access_token: accessToken });
+  console.log(chalk.green('Successfully initialized'));
 }
 
 async function getAccessTokenByDeviceCode(options: ReturnType<typeof initCommand.opts>) {
@@ -56,16 +59,16 @@ async function getAccessTokenByDeviceCode(options: ReturnType<typeof initCommand
     name: 'confirm',
     message: 'Press Enter to continue',
     initial: true,
-  }) as { confirm: boolean };
+  }) as { confirm?: boolean };
 
   if (confirm) {
     const tokens = await oauth.authorize(deviceCode.device_code);
     console.log(chalk.green('Successfully initialized'));
     console.log(`access_token: ${chalk.yellowBright(tokens.access_token)}`);
-    console.log(`refresh_token: ${chalk.yellowBright(tokens.refresh_token)}`);
+    console.log(`refresh_token: ${chalk.yellowBright(tokens.refresh_token ?? '')}`);
 
     // 保存配置
-    await writeJSON(PCS_CONF, { ...options, ...tokens });
+    await writeConfig({ ...options, ...tokens });
   }
 }
 
@@ -83,7 +86,7 @@ export const initCommand = new Command('init')
         name: 'confirm',
         message: 'Can you confirm?',
         initial: false,
-      }) as { confirm: boolean };
+      }) as { confirm?: boolean };
 
       if (!confirm) {
         return;
@@ -101,17 +104,21 @@ export const initCommand = new Command('init')
       }
     });
 
-    Object.assign(options, await prompts(questions));
+    if (questions.length > 0) {
+      const answers = await prompts(questions) as Partial<Record<'name' | 'key' | 'secret', string>>;
+      Object.assign(options, answers);
+    }
 
-    if (options.key === '') {
+    if (!options.name || !options.key) {
+      console.log(chalk.red('App name and key are required.'));
       return;
     }
 
-    if (options.secret === '') {
-      // 简化模式授权
-      await getAccessTokenByImplicitGrant(options);
-    } else {
+    if (options.secret) {
       // 设备码模式授权
       await getAccessTokenByDeviceCode(options);
+    } else {
+      // 简化模式授权
+      await getAccessTokenByImplicitGrant(options);
     }
   });

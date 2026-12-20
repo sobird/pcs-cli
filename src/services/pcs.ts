@@ -1,18 +1,18 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-unsafe-argument */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /**
  * Baidu Personal Cloud Storage Services
  *
  * sobird<i@sobird.me> at 2023/11/09 19:42:40 created.
  */
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
 import { dirname, join, relative } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 import axios, { type AxiosInstance } from 'axios';
 import Progress from 'progress';
+
+import type { Readable } from 'node:stream';
 
 export interface PCSNode {
   app_id: number;
@@ -40,16 +40,6 @@ export interface PCSNode {
   tkbind_id: number;
   user_id: number;
   wpfile: number;
-}
-
-export interface PCSFile extends PCSNode {
-  extent_int2: number;
-  extent_int8: number;
-  extent_tinyint7: number;
-  is_scene: number;
-  pl: number;
-  server_atime: number;
-  unlist: number;
 }
 
 export interface PCSMeta extends PCSNode {
@@ -107,7 +97,7 @@ interface PCSDeleteResponse {
   request_id: number;
 }
 
-interface PCSUploadResponse {
+export interface PCSUploadResponse {
   ctime: number;
   fs_id: number;
   md5: string;
@@ -115,6 +105,10 @@ interface PCSUploadResponse {
   path: string;
   size: number;
   request_id: number;
+}
+
+function isUploadResponse(value: unknown): value is PCSUploadResponse {
+  return typeof value === 'object' && value !== null && 'md5' in value;
 }
 
 export class PCSClient {
@@ -203,7 +197,7 @@ export class PCSClient {
 
   /** 删除文件 */
   public async delete(path: string): Promise<PCSDeleteResponse> {
-    const { data } = await axios.get<PCSDeleteResponse>('/pcs/file', {
+    const { data } = await this.axios.get<PCSDeleteResponse>('/pcs/file', {
       params: {
         method: 'delete',
         access_token: this.token,
@@ -224,7 +218,7 @@ export class PCSClient {
    */
 
   public async fetch(source_url: string, save_path: string): Promise<unknown> {
-    const { data } = await axios.get('/pcs/services/cloud_dl', {
+    const { data } = await this.axios.get<unknown>('/pcs/services/cloud_dl', {
       params: {
         method: 'add_task',
         access_token: this.token,
@@ -244,47 +238,55 @@ export class PCSClient {
    */
   public async download(path: string, local: string): Promise<void> {
     fs.mkdirSync(dirname(local), { recursive: true });
-    const writer = fs.createWriteStream(local);
-    const { data, headers } = await this.axios.get('/pcs/file', {
+    const { data, headers } = await this.axios.get<Readable>('/pcs/file', {
       params: {
         method: 'download',
         access_token: this.token,
         path: this.resolve(path),
       },
       responseType: 'stream',
+      timeout: 0,
     });
 
-    const totalLength = headers['content-length'];
+    const totalLength = Number(headers['content-length']);
+    const progressBar = Number.isFinite(totalLength) && totalLength > 0
+      ? new Progress(' downloading [:bar] :rate/bps :percent :etas', {
+          complete: '=',
+          incomplete: ' ',
+          width: 40,
+          total: totalLength,
+        })
+      : undefined;
 
-    const progressBar = new Progress(' downloading [:bar] :rate/bps :percent :etas', {
-      complete: '=',
-      incomplete: ' ',
-      width: 40,
-
-      // renderThrottle: 1,
-      total: parseInt(totalLength, 10),
-    });
-
+    const writer = fs.createWriteStream(local);
+    const finished = pipeline(data, writer);
     data.on('data', (chunk: Buffer) => {
-      progressBar.tick(chunk.length);
+      progressBar?.tick(chunk.length);
     });
-    data.pipe(writer);
 
-    return new Promise<void>((resolve, reject) => {
-      writer.on('finish', resolve);
-      writer.on('error', reject);
-    });
+    try {
+      await finished;
+    } catch (error) {
+      fs.rmSync(local, { force: true });
+      throw error;
+    }
   }
 
   /** 上传文件 */
   public async upload(localPath: string, path: string, ondup = 'overwrite', type?: string): Promise<PCSUploadResponse> {
-    let uploadPath = `/rest/2.0/pcs/file?method=upload&access_token=${this.token}&path=${encodeURIComponent(this.resolve(path))}&ondup=${ondup}`;
-    if (Boolean(type)) {
-      uploadPath = `${uploadPath}&type=${type}`;
+    const query = new URLSearchParams({
+      method: 'upload',
+      access_token: this.token,
+      path: this.resolve(path),
+      ondup,
+    });
+    if (type !== undefined && type !== '') {
+      query.set('type', type);
     }
+    const uploadPath = `/rest/2.0/pcs/file?${query.toString()}`;
     const fileStat = fs.statSync(localPath);
-    const boundaryKey = Math.random().toString(16);
-    const payload = `--${boundaryKey}\r\nContent-Type: text/plain\r\nContent-Disposition: form-data; name="file"; filename="${path}"\r\n\r\n`;
+    const boundaryKey = randomBytes(16).toString('hex');
+    const payload = `--${boundaryKey}\r\nContent-Type: text/plain\r\nContent-Disposition: form-data; name="file"; filename="${path.replace(/["\r\n]/gu, '_')}"\r\n\r\n`;
     const enddata = `\r\n--${boundaryKey}--`;
     const contentLength = Buffer.byteLength(payload) + Buffer.byteLength(enddata) + fileStat.size;
     const progressBar = new Progress('[:bar] :rate/bps :percent :etas', {
@@ -295,19 +297,47 @@ export class PCSClient {
     });
 
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const settle = (fn: () => void) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        fn();
+      };
       const req = https.request({
         hostname: 'pcs.baidu.com',
         method: 'POST',
         path: uploadPath,
       }, (res) => {
-        res.on('data', (data) => {
-          resolve(JSON.parse(data));
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
         });
         res.on('end', () => {
-          // todo
-          // resolve(void 0);
+          try {
+            const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            if (!isUploadResponse(body)) {
+              throw new Error('Unexpected upload response');
+            }
+            settle(() => {
+              resolve(body);
+            });
+          } catch (err) {
+            settle(() => {
+              reject(err instanceof Error ? err : new Error(String(err)));
+            });
+          }
         });
         res.on('error', (err) => {
+          settle(() => {
+            reject(err);
+          });
+        });
+      });
+
+      req.on('error', (err) => {
+        settle(() => {
           reject(err);
         });
       });
@@ -317,11 +347,17 @@ export class PCSClient {
       req.write(payload);
 
       const fileStream = fs.createReadStream(localPath);
+      fileStream.on('error', (err) => {
+        req.destroy();
+        settle(() => {
+          reject(err);
+        });
+      });
       fileStream.pipe(req, { end: false });
       fileStream.on('end', () => {
         req.end(enddata);
       });
-      fileStream.on('data', (chunk) => {
+      fileStream.on('data', (chunk: Buffer) => {
         progressBar.tick(chunk.length);
       });
     });
@@ -335,7 +371,7 @@ export class PCSClient {
    * @returns
    */
   public async createSuperFile(path: string, param: object): Promise<unknown> {
-    const { data } = await axios.get('/pcs/file', {
+    const { data } = await this.axios.get<unknown>('/pcs/file', {
       params: {
         method: 'createsuperfile',
         access_token: this.token,
@@ -351,10 +387,6 @@ export class PCSClient {
   }
 
   public normalize(path: string): string {
-    // const pathPrefix = join('/apps', this.name);
-    // if (path.indexOf(pathPrefix) === 0) {
-    //   return path.substring(pathPrefix.length, path.length);
-    // }
     return relative(this.rootdir, path);
   }
 }

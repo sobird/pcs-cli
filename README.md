@@ -9,14 +9,14 @@
 ## 安装
 
 ```sh
-npm i -g pcs-cli
+npm i -g @sobird/pcs
 ```
 
 ## 使用
 在终端执行下面命令：
 
 ```bash
-pcs-cli [command] [options]
+pcs [command] [options]
 ```
 
 ### 可用命令
@@ -30,7 +30,8 @@ Commands:
   upload [options] [pattern] [remote]     upload local file
   download|dl [options] [remote] [local]  download remote file
   delete|rm [options] <remote>            delete remote file
-  fetch [options] [source] [remote]       fetch source to remote
+  fetch [options] <url> [remote]          offline download
+  completion [options] [shell]            generate shell completion script
   help [command]                          display help for command
 ```
 
@@ -46,7 +47,7 @@ Your access token has not expired (expiration date: 2023-12-10 22:49:14).
 ? Do you want to continue initializing? › (y/N)
 # 选择yes将会重新生成token，否则取消操作
 ```
-初始化完成后，将在本地生成一个有效期30天的token，存放路径为`~/.pcs-cli`。
+初始化完成后，将在本地生成一个有效期30天的token，存放路径为`~/.pcs`（权限为 0600）。
 
 ### refresh
 `access_token` 有效期30天，过期后支持刷新，刷新后的 `access_token` 有效期仍为 30 天，刷新 `access_token` 请按需刷新，不需要不停的刷新。
@@ -151,12 +152,19 @@ pcs rm
 离线下载(貌似不支持)
 
 ```sh
-pcs fetch [source] [remote]
+pcs fetch <url> [remote]
 ```
 
-[npm]: https://img.shields.io/npm/v/pcs-cli.svg
-[npm-url]: https://www.npmjs.com/package/pcs-cli
+### completion
+生成 zsh 补全脚本（输出到标准输出）：
+
+```sh
+pcs completion zsh > "${fpath[1]}/_pcs"
+```
+
+[npm]: https://img.shields.io/npm/v/@sobird/pcs.svg
+[npm-url]: https://www.npmjs.com/package/@sobird/pcs
 [build-status]: https://img.shields.io/github/actions/workflow/status/sobird/pcs-cli/release.yml?label=CI&logo=github
 [build-status-url]: https://github.com/sobird/pcs-cli/actions
-[size]: https://packagephobia.com/badge?p=pcs-cli
-[size-url]: https://packagephobia.com/result?p=pcs-cli
+[size]: https://packagephobia.com/badge?p=@sobird/pcs
+[size-url]: https://packagephobia.com/result?p=@sobird/pcs

@@ -1,10 +1,8 @@
-import { isAxiosError } from 'axios';
 import chalk from 'chalk';
 import { Command } from 'commander';
 
 import { DeviceCodeGrant } from '../services/auth';
-import { PCS_CONF } from '../utils/constants';
-import { writeJSON } from '../utils/json';
+import { updateConfig } from '../utils/config';
 
 export const refreshCommand = new Command('refresh')
   .description('refresh token')
@@ -17,17 +15,15 @@ export const refreshCommand = new Command('refresh')
       client_secret: options.secret,
     });
 
-    try {
-      const refreshToken = await oauth.refreshToken(options.refreshToken ?? '');
+    const tokens = await oauth.refreshToken(options.refreshToken ?? '');
 
-      // 保存配置
-      await writeJSON(PCS_CONF, { ...options, ...refreshToken });
+    // 仅更新 token 字段，保留 name/key/secret 等已有配置
+    await updateConfig({
+      access_token: tokens.access_token,
+      refresh_token: tokens.refresh_token,
+      expires_in: tokens.expires_in,
+      scope: tokens.scope,
+    });
 
-      console.log(chalk.green('Successfully refreshed token'));
-    } catch (error) {
-      if (isAxiosError<{ error_code: string; error_msg: string }>(error)) {
-        const { response: { data } = {} } = error;
-        console.log(chalk.red(`error code ${data?.error_code} : ${data?.error_msg}`));
-      }
-    }
+    console.log(chalk.green('Successfully refreshed token'));
   });

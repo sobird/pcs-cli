@@ -7,3 +7,4 @@ export * from './delete';
 export * from './upload';
 export * from './refresh';
 export * from './download';
+export * from './completion';

@@ -1,4 +1,3 @@
-import { isAxiosError } from 'axios';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import prompts from 'prompts';
@@ -16,19 +15,12 @@ export const deleteCommand = new Command('delete')
         name: 'confirm',
         message: 'Are you sure you want to continue?',
         initial: false,
-      }) as { confirm: boolean };
+      }) as { confirm?: boolean };
 
       if (!confirm) {
         return;
       }
     }
 
-    try {
-      await pcs['delete'](remote);
-    } catch (error) {
-      if (isAxiosError<{ error_code: string; error_msg: string }>(error)) {
-        const { response: { data } = {} } = error;
-        console.log(chalk.red(`error code ${data?.error_code} : ${data?.error_msg}`));
-      }
-    }
+    await pcs['delete'](remote);
   });

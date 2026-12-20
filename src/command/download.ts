@@ -1,8 +1,30 @@
 import { join, sep } from 'node:path/posix';
 
-import { isAxiosError } from 'axios';
 import chalk from 'chalk';
 import { Command } from 'commander';
+
+export interface DownloadablePCS {
+  list: (path: string) => Promise<{ list: { path: string; isdir: 0 | 1 }[] }>;
+  download: (path: string, local: string) => Promise<void>;
+  normalize: (path: string) => string;
+}
+
+export async function downloadPath(pcs: DownloadablePCS, remote: string, local: string): Promise<void> {
+  const { list } = await pcs.list(remote);
+
+  for (const file of list) {
+    if (file.isdir === 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await downloadPath(pcs, pcs.normalize(file.path), local);
+    } else {
+      const localFilename = join(local, pcs.normalize(file.path));
+
+      console.log(`${chalk.blueBright('==>')} Downloading ${chalk.green(localFilename)}`);
+      // eslint-disable-next-line no-await-in-loop
+      await pcs.download(file.path, localFilename);
+    }
+  }
+}
 
 export const downloadCommand = new Command('download')
   .alias('dl')
@@ -11,32 +33,5 @@ export const downloadCommand = new Command('download')
   .argument('[local]', 'local path', '.')
   .option('-t --token <token>', 'access token')
   .action(async (remote, local, options, { pcs }) => {
-    try {
-      const { list } = await pcs.list(remote);
-
-      // if (list.length === 0) {
-      //   list.push({
-      //     server_filename: remoteFilename,
-      //     path: remoteFilename,
-      //     isdir: 0,
-      //   } as any);
-      // }
-
-      for (const file of list) {
-        const localFilename = join(local, pcs.normalize(file.path));
-
-        if (file.isdir === 1) {
-          return;
-        }
-
-        console.log(`${chalk.blueBright('==>')} Downloading ${chalk.green(localFilename)}`);
-        // eslint-disable-next-line no-await-in-loop
-        await pcs.download(file.path, localFilename);
-      }
-    } catch (error) {
-      if (isAxiosError<{ error_code: string; statusCode: string; error_msg: string; statusMessage: string }>(error)) {
-        const { response: { data } = {} } = error;
-        console.log(chalk.red(`error code ${data?.error_code ?? data?.statusCode} : ${data?.error_msg ?? data?.statusMessage}`));
-      }
-    }
+    await downloadPath(pcs, remote, local);
   });

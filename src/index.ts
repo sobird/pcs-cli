@@ -11,12 +11,14 @@ import {
   quotaCommand,
   refreshCommand,
   uploadCommand,
+  completionCommand,
 } from './command';
-import { name, version } from '../package.json';
+import { version } from '../package.json';
 import { PCSClient } from './services/pcs';
 import { link } from './utils';
-import { PCS_CONF, CREATE_APP_URL, APP_LIST_URL } from './utils/constants';
-import { readJSON } from './utils/json';
+import { readConfig } from './utils/config';
+import { CREATE_APP_URL, APP_LIST_URL } from './utils/constants';
+import { handleError } from './utils/error';
 
 declare module 'commander' {
   interface Command {
@@ -24,24 +26,18 @@ declare module 'commander' {
   }
 }
 
-const program = new Command(name)
+const program = new Command('pcs')
 
-  // .name(name)
   .description(`${chalk.bold('Baidu Personal Cloud Storage Scaffold')}.\n\nYou can get app key by visit ${chalk.blue.underline(link(CREATE_APP_URL, CREATE_APP_URL))}.\nIf you have already created an app, you can visit ${chalk.blue.underline(link(APP_LIST_URL, APP_LIST_URL))} and get it in your app's info.`)
   .version(version)
   .hook('preAction', async (thisCommand, actionCommand) => {
     const actionCommandName = actionCommand.name();
-    if (actionCommandName === 'init') {
+    if (actionCommandName === 'init' || actionCommandName === 'completion') {
       return;
     }
 
     try {
-      const config = await readJSON<
-      { key: string;
-        name: string;
-        secret: string;
-        access_token: string;
-        refresh_token: string; }>(PCS_CONF);
+      const config = await readConfig();
       if (actionCommandName === 'refresh') {
         actionCommand.setOptionValue('key', actionCommand.getOptionValue('key') ?? config.key);
         actionCommand.setOptionValue('secret', actionCommand.getOptionValue('secret') ?? config.secret);
@@ -68,12 +64,13 @@ program
   .addCommand(deleteCommand)
   .addCommand(uploadCommand)
   .addCommand(refreshCommand)
-  .addCommand(downloadCommand);
+  .addCommand(downloadCommand)
+  .addCommand(completionCommand);
 
 program.exitOverride();
 
 try {
   await program.parseAsync(process.argv);
 } catch (error) {
-  // console.log((error as Error).message);
+  handleError(error);
 }

@@ -1,14 +1,57 @@
 /* eslint-disable no-await-in-loop */
-import { statSync } from 'node:fs';
+import {
+  mkdirSync, mkdtempSync, rmSync, statSync,
+} from 'node:fs';
 import os from 'node:os';
 import { join, sep } from 'node:path';
 
-import { isAxiosError } from 'axios';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { glob } from 'glob';
 
 import { splitFile } from '../utils';
+
+import type { PCSUploadResponse } from '../services/pcs';
+
+export interface UploadablePCS {
+  upload: (localPath: string, path: string, ondup?: string, type?: string) => Promise<PCSUploadResponse>;
+  createSuperFile: (path: string, param: object) => Promise<unknown>;
+}
+
+export async function uploadLocalFile(
+  pcs: UploadablePCS,
+  file: string,
+  remote: string,
+  bytes: number,
+  tempRoot: string = os.tmpdir(),
+): Promise<void> {
+  const fileStat = statSync(file);
+
+  if (Number.isInteger(bytes) && fileStat.size > bytes) {
+    mkdirSync(tempRoot, { recursive: true });
+    const workDir = mkdtempSync(join(tempRoot, 'pcs-cli-'));
+    try {
+      const pieces = await splitFile(file, bytes, workDir);
+      const blocks: string[] = [];
+
+      console.log(`${chalk.blueBright('==>')} Uploading ${file} (split into ${pieces.length} parts)`);
+
+      for (const piece of pieces) {
+        const { md5 } = await pcs.upload(piece, '', 'overwrite', 'tmpfile');
+        blocks.push(md5);
+      }
+      await pcs.createSuperFile(join(remote, file), {
+        block_list: blocks,
+      });
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+    return;
+  }
+
+  console.log(`${chalk.blueBright('==>')} Uploading ${file}`);
+  await pcs.upload(file, join(remote, file), 'overwrite');
+}
 
 export const uploadCommand = new Command('upload')
   .description('upload local file')
@@ -16,7 +59,6 @@ export const uploadCommand = new Command('upload')
   .argument('[remote]', 'remote path', sep)
   .option('-t --token [token]', 'access token')
   .option('-b --bytes <number>', 'split upload bytes size', Number, 1073741824)
-  .option('--thread', 'Thread')
   .action(async (pattern, remote, options, { pcs }) => {
     const files = await glob(pattern, {
       nodir: true,
@@ -24,31 +66,7 @@ export const uploadCommand = new Command('upload')
     const { bytes } = options;
     const temp = join(os.tmpdir(), 'pcs-cli');
 
-    try {
-      // todo: 使用 p-limit 并行限流处理
-      for (const file of files) {
-        const fileStat = statSync(file);
-        if (Number.isInteger(bytes) && fileStat.size > bytes) {
-          // 分片上传
-          const pieces = await splitFile(file, bytes, temp);
-          const blocks = [];
-
-          for (const piece of pieces) {
-            const { md5 } = await pcs.upload(piece, '', 'overwrite', 'tmpfile');
-            blocks.push(md5);
-          }
-          const param = {
-            block_list: blocks,
-          };
-          await pcs.createSuperFile(join(remote, file), param);
-        }
-        console.log(`${chalk.blueBright('==>')} Uploading ${file}`);
-        await pcs.upload(file, join(remote, file));
-      }
-    } catch (error) {
-      if (isAxiosError<{ error_code: string; error_msg: string }>(error)) {
-        const { response: { data } = {} } = error;
-        console.log(chalk.red(`error code ${data?.error_code} : ${data?.error_msg}`));
-      }
+    for (const file of files) {
+      await uploadLocalFile(pcs, file, remote, bytes, temp);
     }
   });
