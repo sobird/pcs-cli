@@ -4,17 +4,18 @@ import { join, posix, resolve as resolvePath } from 'node:path';
 import chalk from 'chalk';
 import { Command } from 'commander';
 
+import { UPLOAD_SLICE_SIZE } from '../services/pcs';
 import {
   collectLocalFiles,
+  createManifestFlusher,
   manifestPathFor,
   normalizeRemoteRoot,
   parseExcludePatterns,
   readManifest,
-  writeManifest,
 } from '../utils/backup';
 import { PCS_HOME } from '../utils/constants';
 import { decodePath } from '../utils/display';
-import { md5OfRange } from '../utils/md5';
+import { computeFileMd5s, md5OfRange } from '../utils/md5';
 import { isJsonMode, printJson } from '../utils/output';
 import { type RetryOptions } from '../utils/retry';
 import { uploadLocalFile, type UploadablePCS } from './upload';
@@ -44,6 +45,7 @@ export interface BackupSummary {
   failed: number;
   pruned: number;
   prunedPaths: string[];
+  prunedDirs: string[];
   bytesUploaded: number;
   files: BackupFileResult[];
 }
@@ -80,6 +82,9 @@ export async function runBackup(
   const manifest = readManifest(manifestPath, localRoot, remoteRoot);
   manifest.localRoot = localRoot;
   manifest.remoteRoot = remoteRoot;
+  const sliceSize = options.sliceSize ?? UPLOAD_SLICE_SIZE;
+  const flusher = createManifestFlusher(manifestPath, manifest);
+  flusher.schedule();
 
   const results: BackupFileResult[] = [];
   let nextIndex = 0;
@@ -96,28 +101,41 @@ export async function runBackup(
     }
 
     try {
-      const md5 = await md5OfRange(file.absolutePath, 0, file.size);
-      if (existing !== undefined && existing.size === file.size && existing.md5 === md5) {
-        existing.mtimeMs = file.mtimeMs;
-        writeManifest(manifestPath, manifest);
-        return { path: file.relativePath, status: 'skipped', size: file.size };
+      let md5: string | undefined;
+      let sliceMd5s: string[] | undefined;
+      if (existing !== undefined && existing.size === file.size) {
+        // One pass yields both the whole-file md5 (for the skip check) and slice md5s (for upload).
+        const computed = await computeFileMd5s(file.absolutePath, sliceSize, file.size);
+        if (existing.md5 === computed.md5) {
+          existing.mtimeMs = file.mtimeMs;
+          flusher.schedule();
+          return { path: file.relativePath, status: 'skipped', size: file.size };
+        }
+        md5 = computed.md5;
+        sliceMd5s = computed.slices;
       }
 
       const remoteDir = posix.dirname(posix.join(remoteRoot, file.relativePath));
-      await uploadLocalFile(pcs, file.absolutePath, remoteDir, {
+      const uploadResult = await uploadLocalFile(pcs, file.absolutePath, remoteDir, {
         ondup: 'overwrite',
         quiet: true,
-        sliceConcurrency: concurrency,
         sliceSize: options.sliceSize,
+        sliceMd5s,
         retry: options.retry,
       });
+      if (md5 === undefined) {
+        md5 =
+          uploadResult.md5 !== undefined && uploadResult.md5 !== ''
+            ? uploadResult.md5
+            : await md5OfRange(file.absolutePath, 0, file.size);
+      }
       manifest.entries[file.relativePath] = {
         size: file.size,
         mtimeMs: file.mtimeMs,
         md5,
         uploadedAt: new Date().toISOString(),
       };
-      writeManifest(manifestPath, manifest);
+      flusher.schedule();
       bytesUploaded += file.size;
       return { path: file.relativePath, status: 'uploaded', size: file.size };
     } catch (error) {
@@ -142,6 +160,7 @@ export async function runBackup(
   await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(files.length, 1)) }, () => worker()));
 
   let prunedPaths: string[] = [];
+  let prunedDirs: string[] = [];
   if (options.prune === true && !dryRun) {
     if (
       pcs.exists === undefined ||
@@ -156,31 +175,42 @@ export async function runBackup(
       const decodedRoot = decodePath(pcs.resolve(remoteRoot));
       const localSet = new Set(files.map((file) => file.relativePath));
       const remoteFiles = await pcs.listTree(remoteRoot);
-      const extras = remoteFiles
-        .filter((item) => item.isdir === 0)
+      const decodedItems = remoteFiles
         .map((item) => {
           const decodedPath = decodePath(item.path);
           return {
             path: decodedPath,
+            isdir: item.isdir,
             relativePath: posix.relative(decodedRoot, decodedPath),
           };
         })
-        .filter(
-          (item) => item.relativePath !== '' && !item.relativePath.startsWith('..') && !localSet.has(item.relativePath),
-        );
+        .filter((item) => item.relativePath !== '' && !item.relativePath.startsWith('..'));
+      const extras = decodedItems.filter((item) => item.isdir === 0 && !localSet.has(item.relativePath));
+      const hasLocalFiles = (dirRelativePath: string): boolean =>
+        files.some((file) => file.relativePath.startsWith(`${dirRelativePath}/`));
+      const emptyDirs = decodedItems.filter((item) => item.isdir === 1 && !hasLocalFiles(item.relativePath));
+      const emptyDirSet = new Set(emptyDirs.map((item) => item.relativePath));
+      const dirsToDelete = emptyDirs.filter((item) => !emptyDirSet.has(posix.dirname(item.relativePath)));
 
+      const deletePaths = [...extras.map((item) => item.path), ...dirsToDelete.map((item) => item.path)];
+      if (deletePaths.length > 0) {
+        await pcs.deleteMany(deletePaths);
+      }
       if (extras.length > 0) {
-        await pcs.deleteMany(extras.map((item) => item.path));
         prunedPaths = extras.map((item) => item.relativePath);
         for (const extra of extras) {
           delete manifest.entries[extra.relativePath];
         }
       }
+      prunedDirs = dirsToDelete.map((item) => item.relativePath);
+      if (prunedPaths.length > 0 || prunedDirs.length > 0) {
+        flusher.schedule();
+      }
     }
   }
 
   if (!dryRun) {
-    writeManifest(manifestPath, manifest);
+    flusher.flush();
   }
 
   const uploaded = results.filter((result) => result.status === 'uploaded').length;
@@ -197,6 +227,7 @@ export async function runBackup(
     failed,
     pruned: prunedPaths.length,
     prunedPaths,
+    prunedDirs,
     bytesUploaded,
     files: results,
   };
@@ -232,6 +263,9 @@ export const backupCommand = new Command('backup')
       }
       if (summary.pruned > 0) {
         console.log(`${chalk.yellow('Pruned')} ${summary.prunedPaths.join(', ')}`);
+      }
+      if (summary.prunedDirs.length > 0) {
+        console.log(`${chalk.yellow('Pruned directories')} ${summary.prunedDirs.join(', ')}`);
       }
       console.log(
         `${chalk.green('Backup complete')} total=${summary.total} uploaded=${summary.uploaded} skipped=${summary.skipped} failed=${summary.failed} pruned=${summary.pruned} bytes=${summary.bytesUploaded}${summary.dryRun ? ' (dry-run)' : ''}`,

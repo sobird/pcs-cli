@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,21 @@ function runCli(args: string[], env: Record<string, string | undefined> = {}) {
     stdout: result.stdout ?? '',
     stderr: result.stderr ?? '',
   };
+}
+
+function writeValidConfig(home: string, overrides: Record<string, unknown> = {}): void {
+  mkdirSync(join(home, '.pcs'), { recursive: true });
+  writeFileSync(
+    join(home, '.pcs', 'config.json'),
+    JSON.stringify({
+      name: 'myapp',
+      key: 'k',
+      secret: '',
+      access_token: 'token',
+      refresh_token: '',
+      ...overrides,
+    }),
+  );
 }
 
 describe('CLI integration', () => {
@@ -77,5 +92,72 @@ describe('CLI integration', () => {
     expect(status).toBe(1);
     expect(stderr).toContain('Please use the "pcs init" command to initialize');
     expect(stderr).not.toContain('unknown option');
+  });
+
+  it('reports invalid config json instead of the init hint', () => {
+    mkdirSync(join(emptyHome, '.pcs'), { recursive: true });
+    writeFileSync(join(emptyHome, '.pcs', 'config.json'), '{ broken');
+
+    const { status, stderr } = runCli(['user'], { HOME: emptyHome });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('JSON');
+    expect(stderr).not.toContain('pcs init');
+  });
+
+  it('warns when the stored token has expired', () => {
+    writeValidConfig(emptyHome, { expires_at: Date.now() - 1000 });
+
+    const { status, stderr } = runCli(['list', '--all', '--start', '5'], { HOME: emptyHome });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('access_token has expired');
+    expect(stderr).toContain('--start cannot be used with --all');
+  });
+
+  it('rejects --all combined with a non-zero --start', () => {
+    writeValidConfig(emptyHome);
+
+    const { status, stderr } = runCli(['list', '--all', '--start', '5'], { HOME: emptyHome });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('--start cannot be used with --all');
+  });
+
+  it('validates numeric options before calling the API', () => {
+    writeValidConfig(emptyHome);
+    const cases: [string[], string][] = [
+      [['list', '--limit', '0'], 'limit must be'],
+      [['list', '--start', '-1'], 'start must be'],
+      [['media', 'images', '--page', '0'], 'page must be'],
+      [['media', 'images', '--num', '0'], 'num must be'],
+      [['semantic', 'x', '--num', '600'], 'num must be'],
+      [['mkdir', '/a', '--rtype', '9'], 'rtype must be'],
+      [['list', '--all', '--max-pages', '0'], 'max-pages must be'],
+    ];
+
+    for (const [args, message] of cases) {
+      const { status, stderr } = runCli(args, { HOME: emptyHome });
+      expect(status).toBe(1);
+      expect(stderr).toContain(message);
+    }
+  });
+
+  it('requires a value for the token option', () => {
+    writeValidConfig(emptyHome);
+
+    const { status, stderr } = runCli(['user', '-t'], { HOME: emptyHome });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('argument missing');
+  });
+
+  it('fails when upload pattern matches no files', () => {
+    writeValidConfig(emptyHome);
+
+    const { status, stderr } = runCli(['upload', 'no-such-file-*.bin', '/'], { HOME: emptyHome });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('No files match');
   });
 });

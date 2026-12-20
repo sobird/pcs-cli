@@ -5,11 +5,13 @@ import { join } from 'node:path';
 
 import {
   collectLocalFiles,
+  createManifestFlusher,
   manifestPathFor,
   normalizeRemoteRoot,
   parseExcludePatterns,
   readManifest,
   writeManifest,
+  type BackupManifest,
 } from './backup';
 
 describe('backup helpers', () => {
@@ -88,5 +90,30 @@ describe('backup helpers', () => {
       md5: '47bce5c74f589f4867dbd57e9ca9f808',
       uploadedAt: '2026-01-01T00:00:00.000Z',
     });
+  });
+
+  it('flushes manifest writes in batches and only when changed', () => {
+    const manifest: BackupManifest = { version: 1, localRoot: '/local', remoteRoot: '/backup', entries: {} };
+    const writes: string[] = [];
+    const flusher = createManifestFlusher('manifest.json', manifest, {
+      flushEvery: 3,
+      write: (filePath) => {
+        writes.push(filePath);
+      },
+    });
+
+    flusher.schedule();
+    flusher.schedule();
+    expect(writes).toHaveLength(0);
+
+    flusher.schedule();
+    expect(writes).toHaveLength(1);
+
+    flusher.schedule();
+    flusher.flush();
+    expect(writes).toHaveLength(2);
+
+    flusher.flush();
+    expect(writes).toHaveLength(2);
   });
 });

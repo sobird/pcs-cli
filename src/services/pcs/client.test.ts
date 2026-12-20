@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -89,6 +89,14 @@ describe('PCSClient endpoints', () => {
     expect(client.resolve('/file.txt')).toBe('/apps/myapp/file.txt');
     expect(client.resolve('/apps/myapp/file.txt')).toBe('/apps/myapp/file.txt');
     expect(client.resolve('/')).toBe('/apps/myapp');
+  });
+
+  it('resolve rejects paths that escape the app root', () => {
+    const client = new TestPCSClient('myapp', 'token');
+
+    expect(() => client.resolve('/../other/file.txt')).toThrow('outside the app root');
+    expect(() => client.resolve('/apps/myapp/../../other')).toThrow('outside the app root');
+    expect(client.resolve('/docs/../a.txt')).toBe('/apps/myapp/a.txt');
   });
 
   it('delete uses the configured axios instance (baseURL)', async () => {
@@ -453,6 +461,41 @@ describe('PCSClient xpan file APIs', () => {
     expect(calls).toBe(3);
   });
 
+  it('does not retry non-idempotent POST mutations', async () => {
+    const client = new TestPCSClient('myapp', 'token', { attempts: 3, baseDelayMs: 0 });
+    let calls = 0;
+    mockAdapter(client, () => {
+      calls += 1;
+      return { errno: 31034, errmsg: 'rate limited' };
+    });
+
+    await expect(client.mkdir('/docs')).rejects.toThrow('errno 31034');
+    expect(calls).toBe(1);
+  });
+
+  it('still retries read-only POST uniSearch', async () => {
+    const client = new TestPCSClient('myapp', 'token', { attempts: 3, baseDelayMs: 0 });
+    let calls = 0;
+    mockAdapter(client, () => {
+      calls += 1;
+      return calls < 2 ? { errno: 31034, errmsg: 'rate limited' } : { errno: 0, list: [] };
+    });
+
+    await client.uniSearch('find');
+
+    expect(calls).toBe(2);
+  });
+
+  it('listDirAll error mentions the maxPages option when pages are exhausted', async () => {
+    const client = new TestPCSClient('myapp', 'token');
+    mockAdapter(client, () => ({
+      errno: 0,
+      list: [{ server_filename: 'a', server_ctime: 1, server_mtime: 1, size: 1, isdir: 0, path: '/apps/myapp/a' }],
+    }));
+
+    await expect(client.listDirAll('/', { limit: 1, maxPages: 2 })).rejects.toThrow('maxPages');
+  });
+
   it('listAll calls xpan/multimedia listall', async () => {
     const client = new TestPCSClient('myapp', 'token');
     const requests = mockAdapter(client, () => ({ errno: 0, list: [], has_more: 0 }));
@@ -689,6 +732,30 @@ describe('PCSClient.download', () => {
     expect(requests[2].timeout).toBe(0);
   });
 
+  it('skips the fileMeta request when fsId is provided', async () => {
+    const client = new TestPCSClient('myapp', 'token');
+    const requests = mockAdapter(client, (config) => {
+      if (config.url === '/xpan/multimedia') {
+        return {
+          errno: 0,
+          list: [{ fs_id: 123, dlink: 'https://d.pcs.baidu.com/file/abc?sign=1', size: 5 }],
+        };
+      }
+      return Readable.from([Buffer.from('hello')]);
+    });
+    const local = join(dir, 'by-fsid.bin');
+
+    await client.download('/a.bin', local, { fsId: 123 });
+
+    expect(readFileSync(local, 'utf8')).toBe('hello');
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({
+      url: '/xpan/multimedia',
+      params: { method: 'filemetas', fsids: '[123]', dlink: 1 },
+    });
+    expect(requests[1].url).toBe('https://d.pcs.baidu.com/file/abc?sign=1&access_token=token');
+  });
+
   it('rejects when filemetas item has a non-zero errno', async () => {
     const client = new TestPCSClient('myapp', 'token');
     mockAdapter(client, (config) => {
@@ -711,6 +778,20 @@ describe('PCSClient.download', () => {
 
     await expect(client.download('/a.bin', local)).rejects.toThrow('MD5 mismatch');
     expect(existsSync(local)).toBe(false);
+  });
+
+  it('preserves an existing local file and leaves no temp file when md5 does not match', async () => {
+    const client = new TestPCSClient('myapp', 'token');
+    mockAdapter(
+      client,
+      metaHandler(() => Readable.from([Buffer.from('hello')]), '00000000000000000000000000000000'),
+    );
+    const local = join(dir, 'existing.bin');
+    writeFileSync(local, 'original content');
+
+    await expect(client.download('/a.bin', local)).rejects.toThrow('MD5 mismatch');
+    expect(readFileSync(local, 'utf8')).toBe('original content');
+    expect(readdirSync(dir)).toEqual(['existing.bin']);
   });
 
   it('rejects and removes the partial file when the response stream errors', async () => {

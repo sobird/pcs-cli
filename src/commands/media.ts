@@ -3,6 +3,7 @@ import { Command } from 'commander';
 
 import type { PCSMediaListType } from '../services/pcs';
 import { relativeLabel, renderFileList } from '../utils/display';
+import { parseOrder, validateIntegerOption } from '../utils/options';
 import { isJsonMode, printJson } from '../utils/output';
 
 function resolveMediaType(value: string): PCSMediaListType {
@@ -37,10 +38,9 @@ export const mediaCommand = new Command('media')
   .action(async (type, options, command) => {
     const { pcs } = command;
     const mediaType = resolveMediaType(type);
-    const order = options.order;
-    if (order !== undefined && order !== 'name' && order !== 'time' && order !== 'size') {
-      throw new Error(`Invalid order: ${order}. Expected one of: name, time, size`);
-    }
+    const order = parseOrder(options.order);
+    validateIntegerOption('page', options.page, { min: 1 });
+    validateIntegerOption('num', options.num, { min: 1 });
 
     const files = await pcs.mediaList(mediaType, {
       parentPath: options.dir,

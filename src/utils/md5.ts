@@ -10,20 +10,42 @@ export async function md5OfRange(filePath: string, start: number, endExclusive: 
   return hash.digest('hex');
 }
 
+export interface FileMd5s {
+  md5: string;
+  slices: string[];
+}
+
+/**
+ * Compute per-slice MD5s and the whole-file MD5 in a single pass so the file is only read once.
+ */
+export async function computeFileMd5s(filePath: string, sliceSize: number, fileSize?: number): Promise<FileMd5s> {
+  const size = fileSize ?? statSync(filePath).size;
+  if (size <= 0) {
+    const empty = createHash('md5').digest('hex');
+    return { md5: empty, slices: [empty] };
+  }
+
+  const whole = createHash('md5');
+  const slices: string[] = [];
+  for (let start = 0; start < size; start += sliceSize) {
+    const endExclusive = Math.min(start + sliceSize, size);
+    const sliceHash = createHash('md5');
+    const stream = createReadStream(filePath, { start, end: endExclusive - 1 });
+    // oxlint-disable-next-line no-await-in-loop
+    for await (const chunk of stream) {
+      const buffer = chunk as Buffer;
+      sliceHash.update(buffer);
+      whole.update(buffer);
+    }
+    slices.push(sliceHash.digest('hex'));
+  }
+  return { md5: whole.digest('hex'), slices };
+}
+
 /**
  * Compute per-slice MD5s serially so only one slice is buffered at a time.
  */
 export async function computeFileSliceMd5s(filePath: string, sliceSize: number, fileSize?: number): Promise<string[]> {
-  const size = fileSize ?? statSync(filePath).size;
-  if (size === 0) {
-    return [createHash('md5').digest('hex')];
-  }
-
-  const md5s: string[] = [];
-  for (let start = 0; start < size; start += sliceSize) {
-    const endExclusive = Math.min(start + sliceSize, size);
-    // oxlint-disable-next-line no-await-in-loop
-    md5s.push(await md5OfRange(filePath, start, endExclusive));
-  }
-  return md5s;
+  const { slices } = await computeFileMd5s(filePath, sliceSize, fileSize);
+  return slices;
 }

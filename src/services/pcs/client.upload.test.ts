@@ -8,7 +8,12 @@ import { Writable } from 'node:stream';
 interface Captured {
   hostname?: string;
   path?: string;
+  agent?: FakeAgent;
   chunks: Buffer[];
+}
+
+class FakeAgent {
+  public constructor(public readonly options: Record<string, unknown> = {}) {}
 }
 
 type ResponseCallback = (res: EventEmitter) => void;
@@ -31,13 +36,13 @@ class FakeRequest extends Writable {
 }
 
 const requestMock = mock(
-  (_options: { hostname?: string; path?: string }, _callback?: ResponseCallback): FakeRequest => {
+  (_options: { hostname?: string; path?: string; agent?: FakeAgent }, _callback?: ResponseCallback): FakeRequest => {
     throw new Error('request mock is not configured');
   },
 );
 
 await mock.module('node:https', () => ({
-  default: { request: requestMock },
+  default: { request: requestMock, Agent: FakeAgent },
 }));
 
 // Import after mocking node:https so PCSClient picks up the mocked module.
@@ -49,13 +54,16 @@ function setupRequest() {
   let onResponse: ResponseCallback | undefined;
 
   requestMock.mockClear();
-  requestMock.mockImplementation((options: { hostname?: string; path?: string }, callback?: ResponseCallback) => {
-    captured.hostname = options.hostname;
-    captured.path = options.path;
-    onResponse = callback;
-    req = new FakeRequest(captured);
-    return req;
-  });
+  requestMock.mockImplementation(
+    (options: { hostname?: string; path?: string; agent?: FakeAgent }, callback?: ResponseCallback) => {
+      captured.hostname = options.hostname;
+      captured.path = options.path;
+      captured.agent = options.agent;
+      onResponse = callback;
+      req = new FakeRequest(captured);
+      return req;
+    },
+  );
 
   return {
     captured,
@@ -134,6 +142,56 @@ describe('PCSClient.upload', () => {
         }),
       ]),
     ).resolves.toBe('rejected:network down');
+  });
+
+  it('rejects with a descriptive error when the response body is not JSON', async () => {
+    const fake = setupRequest();
+    const client = new Client('myapp', 'token');
+    const promise = client.upload(file, '/remote.txt');
+    await flushRequestEnd(fake.getReq());
+
+    const res = new EventEmitter();
+    fake.respond(res);
+    res.emit('data', Buffer.from('<html>gateway error</html>'));
+    res.emit('end');
+
+    await expect(promise).rejects.toThrow('invalid JSON response');
+  });
+
+  it('reuses a keep-alive agent across upload requests', async () => {
+    const fake = setupRequest();
+    const client = new Client('myapp', 'token');
+    const promise = client.upload(file, '/remote.txt');
+    await flushRequestEnd(fake.getReq());
+    const firstAgent = fake.captured.agent;
+    const res = new EventEmitter();
+    fake.respond(res);
+    res.emit('data', Buffer.from(JSON.stringify({ md5: 'x' })));
+    res.emit('end');
+    await promise;
+
+    const fake2 = setupRequest();
+    const promise2 = client.sliceUpload('/big.bin', 'up-1', 0, file, 0, 5);
+    await flushRequestEnd(fake2.getReq());
+    const secondAgent = fake2.captured.agent;
+    const res2 = new EventEmitter();
+    fake2.respond(res2);
+    res2.emit('data', Buffer.from(JSON.stringify({ md5: 'y' })));
+    res2.emit('end');
+    await promise2;
+
+    expect(firstAgent).toBeInstanceOf(FakeAgent);
+    expect(firstAgent).toBe(secondAgent);
+    expect(firstAgent?.options).toMatchObject({ keepAlive: true });
+  });
+
+  it('rejects when the request times out', async () => {
+    const fake = setupRequest();
+    const client = new Client('myapp', 'token');
+    const promise = client.upload(file, '/remote.txt');
+    fake.getReq().emit('timeout');
+
+    await expect(promise).rejects.toThrow('timed out');
   });
 
   it('sliceUpload posts a slice to d.pcs.baidu.com superfile2', async () => {

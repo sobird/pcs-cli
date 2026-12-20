@@ -27,7 +27,7 @@ import {
   backupCommand,
 } from './commands';
 import { PCSClient } from './services/pcs';
-import { readConfig } from './utils/config';
+import { readConfig, tokenExpiryWarning } from './utils/config';
 import { CREATE_APP_URL, APP_LIST_URL } from './utils/constants';
 import { handleError } from './utils/error';
 import { link } from './utils/link';
@@ -51,24 +51,37 @@ const program = new Command('pcs')
       return;
     }
 
+    let config;
     try {
-      const config = await readConfig();
-      if (actionCommandName === 'refresh') {
-        actionCommand.setOptionValue('key', actionCommand.getOptionValue('key') ?? config.key);
-        actionCommand.setOptionValue('secret', actionCommand.getOptionValue('secret') ?? config.secret);
-        actionCommand.setOptionValue(
-          'refreshToken',
-          actionCommand.getOptionValue('refreshToken') ?? config.refresh_token,
-        );
-      } else {
-        actionCommand.pcs = new PCSClient(
-          (actionCommand.getOptionValue('name') as string | undefined) ?? config.name,
-          (actionCommand.getOptionValue('token') as string | undefined) ?? config.access_token,
-        );
-      }
+      config = await readConfig();
     } catch (err) {
-      throw new Error(chalk.redBright('Please use the "pcs init" command to initialize'), { cause: err });
+      if (
+        err instanceof Error &&
+        err.cause instanceof Error &&
+        (err.cause as NodeJS.ErrnoException).code === 'ENOENT'
+      ) {
+        throw new Error(chalk.redBright('Please use the "pcs init" command to initialize'), { cause: err });
+      }
+      throw err;
     }
+
+    if (actionCommandName === 'refresh') {
+      actionCommand.setOptionValue('key', actionCommand.getOptionValue('key') ?? config.key);
+      actionCommand.setOptionValue('secret', actionCommand.getOptionValue('secret') ?? config.secret);
+      actionCommand.setOptionValue(
+        'refreshToken',
+        actionCommand.getOptionValue('refreshToken') ?? config.refresh_token,
+      );
+      return;
+    }
+
+    const warning = tokenExpiryWarning(config);
+    if (warning !== undefined) {
+      console.error(chalk.yellow(warning));
+    }
+
+    const token = actionCommand.getOptionValue('token') as string | undefined;
+    actionCommand.pcs = new PCSClient(config.name, token ?? config.access_token);
   });
 
 program

@@ -4,6 +4,15 @@ import { Command } from 'commander';
 
 import { isJsonMode, printJson } from '../utils/output';
 
+export interface ExistsPCS {
+  exists: (path: string) => Promise<boolean>;
+}
+
+export async function findMissingPaths(pcs: ExistsPCS, remotes: string[]): Promise<string[]> {
+  const checks = await Promise.all(remotes.map(async (remote) => ({ remote, exists: await pcs.exists(remote) })));
+  return checks.filter((check) => !check.exists).map((check) => check.remote);
+}
+
 export const deleteCommand = new Command('delete')
   .alias('rm')
   .description('delete remote file(s)')
@@ -11,13 +20,7 @@ export const deleteCommand = new Command('delete')
   .option('-t --token <token>', 'access token')
   .action(async (remotes, options, command) => {
     const { pcs } = command;
-    const missing: string[] = [];
-    for (const remote of remotes) {
-      // oxlint-disable-next-line no-await-in-loop
-      if (!(await pcs.exists(remote))) {
-        missing.push(remote);
-      }
-    }
+    const missing = await findMissingPaths(pcs, remotes);
     if (missing.length > 0) {
       throw new Error(`Path does not exist: ${missing.join(', ')}`);
     }

@@ -6,7 +6,7 @@ import { Command } from 'commander';
 
 import { DeviceCodeGrant, ImplicitGrant } from '../services/auth';
 import { writeConfig } from '../utils/config';
-import { PCS_CONF } from '../utils/constants';
+import { PCS_CONF, TOKEN_EXPIRES_IN } from '../utils/constants';
 import { link } from '../utils/link';
 import { openBrowser } from '../utils/open-browser';
 
@@ -41,7 +41,12 @@ async function getAccessTokenByImplicitGrant(options: ReturnType<typeof initComm
     return;
   }
 
-  await writeConfig({ ...options, access_token: accessToken });
+  await writeConfig({
+    ...options,
+    access_token: accessToken,
+    expires_in: TOKEN_EXPIRES_IN,
+    expires_at: Date.now() + TOKEN_EXPIRES_IN * 1000,
+  });
   console.log(chalk.green('Successfully initialized'));
 }
 
@@ -78,7 +83,11 @@ async function getAccessTokenByDeviceCode(options: ReturnType<typeof initCommand
     console.log(`refresh_token: ${chalk.yellowBright(tokens.refresh_token ?? '')}`);
 
     // 保存配置
-    await writeConfig({ ...options, ...tokens });
+    await writeConfig({
+      ...options,
+      ...tokens,
+      expires_at: Date.now() + (tokens.expires_in ?? TOKEN_EXPIRES_IN) * 1000,
+    });
   }
 }
 

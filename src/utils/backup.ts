@@ -100,6 +100,49 @@ export function writeManifest(filePath: string, manifest: BackupManifest): void 
   writeFileSync(filePath, JSON.stringify(manifest, null, 2), { encoding: 'utf8', mode: 0o600 });
 }
 
+export interface ManifestFlushOptions {
+  flushEvery?: number;
+  write?: (filePath: string, manifest: BackupManifest) => void;
+}
+
+export interface ManifestFlusher {
+  /** Mark the manifest dirty; writes immediately every `flushEvery` changes. */
+  schedule: () => void;
+  /** Write pending changes, if any. */
+  flush: () => void;
+}
+
+export function createManifestFlusher(
+  filePath: string,
+  manifest: BackupManifest,
+  options: ManifestFlushOptions = {},
+): ManifestFlusher {
+  const flushEvery = Math.max(1, options.flushEvery ?? 25);
+  const write = options.write ?? writeManifest;
+  let pending = 0;
+  let dirty = false;
+
+  const flush = (): void => {
+    if (!dirty) {
+      return;
+    }
+    write(filePath, manifest);
+    pending = 0;
+    dirty = false;
+  };
+
+  return {
+    schedule() {
+      dirty = true;
+      pending += 1;
+      if (pending >= flushEvery) {
+        flush();
+      }
+    },
+    flush,
+  };
+}
+
 export async function collectLocalFiles(localRoot: string, excludePatterns: string[] = []): Promise<BackupFile[]> {
   const relativePaths = await glob('**/*', {
     cwd: localRoot,

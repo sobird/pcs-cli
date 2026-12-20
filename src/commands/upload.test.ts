@@ -233,6 +233,53 @@ describe('uploadLocalFile', () => {
     expect(calls.createFile[0].options).toEqual({ rtype: 1 });
   });
 
+  it('returns the md5 reported by single-step upload', async () => {
+    writeFileSync('small.txt', 'hello');
+    const { pcs } = createPcs();
+
+    await expect(uploadLocalFile(pcs, 'small.txt', '/remote', { sliceSize: 100 })).resolves.toEqual({
+      md5: 'single-md5',
+    });
+  });
+
+  it('uses precomputed slice md5s for slice upload without rehashing the file', async () => {
+    writeFileSync('big.bin', '1234567890');
+    const { pcs, calls } = createPcs({ block_list: [1] });
+    const precomputed = [
+      'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      'cccccccccccccccccccccccccccccccc',
+    ];
+
+    await uploadLocalFile(pcs, 'big.bin', '/remote', { sliceSize: 4, sliceMd5s: precomputed });
+
+    expect(calls.precreate[0].blockList).toEqual(precomputed);
+    expect(calls.createFile[0].blockList).toEqual([precomputed[0], 'cloud-1', precomputed[2]]);
+  });
+
+  it('returns the md5 computed while hashing slices for large files', async () => {
+    writeFileSync('big.bin', '1234567890');
+    const { pcs } = createPcs({ block_list: [0, 1, 2] });
+
+    await expect(uploadLocalFile(pcs, 'big.bin', '/remote', { sliceSize: 4 })).resolves.toEqual({
+      md5: 'e807f1fcf82d132f9bb018ca6738a19f',
+    });
+  });
+
+  it('prefers the md5 reported by createFile over the locally computed md5', async () => {
+    writeFileSync('big.bin', '1234567890');
+    const { pcs } = createPcs({ block_list: [0, 1, 2] });
+    const createFile = pcs.createFile;
+    pcs.createFile = async (...args) => {
+      const result = await createFile(...args);
+      return { ...result, md5: 'server-create-md5' };
+    };
+
+    await expect(uploadLocalFile(pcs, 'big.bin', '/remote', { sliceSize: 4 })).resolves.toEqual({
+      md5: 'server-create-md5',
+    });
+  });
+
   it('retries retryable slice failures and supports slice concurrency', async () => {
     writeFileSync('big.bin', '1234567890');
     const sliceCalls: number[] = [];

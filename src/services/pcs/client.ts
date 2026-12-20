@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
-import { dirname, join, relative } from 'node:path';
+import { dirname } from 'node:path';
+import { join as posixJoin, normalize as posixNormalize, relative as posixRelative } from 'node:path/posix';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
@@ -51,12 +52,15 @@ import type {
   PCSCategoryInfoResponse,
 } from './types';
 
+const UPLOAD_TIMEOUT_MS = 60_000;
+
 export class PCSClient {
   public get rootdir(): string {
-    return join('/apps', this.name);
+    return posixJoin('/apps', this.name);
   }
 
   protected axios: AxiosInstance;
+  private readonly uploadAgent: https.Agent;
 
   constructor(
     public readonly name: string,
@@ -68,13 +72,21 @@ export class PCSClient {
       baseURL: 'https://pcs.baidu.com/rest/2.0',
       transformResponse: [parseResponseData],
     });
+    this.uploadAgent = new https.Agent({ keepAlive: true });
   }
 
-  private async requestData<T>(config: AxiosRequestConfig): Promise<T> {
-    return withRetry(async () => {
+  private async requestData<T>(config: AxiosRequestConfig, options: { retry?: boolean } = {}): Promise<T> {
+    const execute = async (): Promise<T> => {
       const response = await this.axios.request<T>(config);
       return ensureOk(response.data);
-    }, this.retryOptions);
+    };
+    // POST mutations are not idempotent, so only GET (or explicitly retryable reads) are retried.
+    const method = (config.method ?? 'get').toLowerCase();
+    const shouldRetry = options.retry ?? method === 'get';
+    if (!shouldRetry) {
+      return execute();
+    }
+    return withRetry(execute, this.retryOptions);
   }
 
   /**
@@ -95,7 +107,7 @@ export class PCSClient {
       },
     });
 
-    return ensureOk(data);
+    return data;
   }
 
   /**
@@ -115,7 +127,7 @@ export class PCSClient {
         checkexpire: 1,
       },
     });
-    const result = ensureOk(data);
+    const result = data;
     const response: PCSQuotaResponse = { quota: result.total, used: result.used };
     if (result.free !== undefined) {
       response.free = result.free;
@@ -142,7 +154,7 @@ export class PCSClient {
       baseURL: XPAN_BASE_URL,
       params,
     });
-    const result = ensureOk(data);
+    const result = data;
     const item = result.list?.[0];
     if (item === undefined) {
       throw new Error(`file not found: ${path}`);
@@ -201,7 +213,7 @@ export class PCSClient {
       baseURL: XPAN_BASE_URL,
       params,
     });
-    return ensureOk(data);
+    return data;
   }
 
   /**
@@ -236,7 +248,7 @@ export class PCSClient {
       baseURL: XPAN_BASE_URL,
       params,
     });
-    const result = ensureOk(data);
+    const result = data;
     return { ...result, list: result.list ?? [] };
   }
 
@@ -260,7 +272,7 @@ export class PCSClient {
       start += pageSize;
     }
 
-    throw new Error(`list for ${path} exceeded ${maxPages} pages`);
+    throw new Error(`list for ${path} exceeded ${maxPages} pages; increase maxPages to fetch more`);
   }
 
   /** 递归获取指定目录文件列表（单页，使用 cursor 翻页） */
@@ -292,7 +304,7 @@ export class PCSClient {
       baseURL: XPAN_BASE_URL,
       params,
     });
-    const result = ensureOk(data);
+    const result = data;
     return { ...result, list: result.list ?? [] };
   }
 
@@ -315,7 +327,7 @@ export class PCSClient {
       start = result.cursor;
     }
 
-    throw new Error(`listall for ${path} exceeded ${maxPages} pages`);
+    throw new Error(`listall for ${path} exceeded ${maxPages} pages; increase maxPages to fetch more`);
   }
 
   /** 按媒体类型列出文件（imagelist / videolist / doclist / btlist） */
@@ -350,7 +362,7 @@ export class PCSClient {
       baseURL: XPAN_BASE_URL,
       params,
     });
-    const result = ensureOk(data);
+    const result = data;
     return result.info ?? [];
   }
 
@@ -377,9 +389,9 @@ export class PCSClient {
    * @param local
    * @returns
    */
-  public async download(path: string, local: string): Promise<void> {
-    const meta = await this.fileMeta(path);
-    const metas = await this.fileMetas([meta.fs_id], { dlink: true });
+  public async download(path: string, local: string, options: { fsId?: number; md5?: string } = {}): Promise<void> {
+    const fsId = options.fsId ?? (await this.fileMeta(path)).fs_id;
+    const metas = await this.fileMetas([fsId], { dlink: true });
     const item = metas.list?.[0];
     if (item === undefined) {
       throw new Error(`file not found: ${path}`);
@@ -404,8 +416,9 @@ export class PCSClient {
 
     const totalLength = Number(headers['content-length']);
     const progressBar = createProgress(totalLength, 'Downloading');
+    const tempLocal = `${local}.pcs-${process.pid}-${randomBytes(4).toString('hex')}.part`;
 
-    const writer = fs.createWriteStream(local);
+    const writer = fs.createWriteStream(tempLocal);
     const finished = pipeline(data, writer);
     const hash = createHash('md5');
     data.on('data', (chunk: Buffer) => {
@@ -415,18 +428,24 @@ export class PCSClient {
 
     try {
       await finished;
+      const md5Candidate = options.md5 ?? item.md5;
       const expectedMd5 =
-        typeof item.md5 === 'string' && /^[a-f0-9]{32}$/iu.test(item.md5) ? item.md5.toLowerCase() : '';
+        typeof md5Candidate === 'string' && /^[a-f0-9]{32}$/iu.test(md5Candidate) ? md5Candidate.toLowerCase() : '';
       if (expectedMd5 !== '') {
         const actualMd5 = hash.digest('hex');
         if (actualMd5 !== expectedMd5) {
           throw new Error(`MD5 mismatch for ${path}: expected ${expectedMd5}, got ${actualMd5}`);
         }
       }
+      fs.renameSync(tempLocal, local);
       progressBar?.stop();
     } catch (error) {
       progressBar?.error();
-      fs.rmSync(local, { force: true });
+      try {
+        fs.rmSync(tempLocal, { force: true });
+      } catch {
+        // Ignore cleanup failures so the original error is not masked.
+      }
       throw error;
     }
   }
@@ -452,6 +471,7 @@ export class PCSClient {
 
     return new Promise((resolve, reject) => {
       let settled = false;
+      let fileStream: ReturnType<typeof fs.createReadStream> | undefined;
       const settle = (fn: () => void) => {
         if (settled) {
           return;
@@ -459,11 +479,26 @@ export class PCSClient {
         settled = true;
         fn();
       };
+      const fail = (error: unknown) => {
+        settle(() => {
+          progressBar?.error();
+          reject(error instanceof Error ? error : new Error(String(error)));
+        });
+      };
+      const succeed = (body: unknown) => {
+        settle(() => {
+          progressBar?.stop();
+          resolve(body);
+        });
+      };
+
       const req = https.request(
         {
           hostname: options.hostname,
           method: 'POST',
           path: options.requestPath,
+          timeout: UPLOAD_TIMEOUT_MS,
+          agent: this.uploadAgent,
         },
         (res) => {
           const chunks: Buffer[] = [];
@@ -471,36 +506,32 @@ export class PCSClient {
             chunks.push(chunk);
           });
           res.on('end', () => {
+            const statusCode = res.statusCode ?? 0;
+            let body: unknown;
             try {
-              const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-              if (res.statusCode !== undefined && res.statusCode >= 400) {
-                throw new Error(`upload failed: ${uploadErrorMessage(body, res.statusCode)}`);
-              }
-              progressBar?.stop();
-              settle(() => {
-                resolve(body);
-              });
-            } catch (err) {
-              progressBar?.error();
-              settle(() => {
-                reject(err instanceof Error ? err : new Error(String(err)));
-              });
+              body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            } catch {
+              fail(new Error(`upload failed: invalid JSON response (HTTP ${statusCode})`));
+              return;
             }
+            if (statusCode >= 400) {
+              fail(new Error(`upload failed: ${uploadErrorMessage(body, statusCode)}`));
+              return;
+            }
+            succeed(body);
           });
           res.on('error', (err) => {
-            progressBar?.error();
-            settle(() => {
-              reject(err);
-            });
+            fail(err);
           });
         },
       );
 
+      req.on('timeout', () => {
+        req.destroy(new Error(`upload timed out after ${UPLOAD_TIMEOUT_MS / 1000}s`));
+      });
       req.on('error', (err) => {
-        progressBar?.error();
-        settle(() => {
-          reject(err);
-        });
+        fileStream?.destroy();
+        fail(err);
       });
 
       req.setHeader('Content-Type', `multipart/form-data; boundary=${boundaryKey}`);
@@ -508,15 +539,12 @@ export class PCSClient {
       req.write(payload);
 
       const isFullRange = start === 0 && endExclusive === fileStat.size;
-      const fileStream = isFullRange
+      fileStream = isFullRange
         ? fs.createReadStream(options.localPath)
         : fs.createReadStream(options.localPath, { start, end: endExclusive - 1 });
       fileStream.on('error', (err) => {
-        progressBar?.error();
         req.destroy();
-        settle(() => {
-          reject(err);
-        });
+        fail(err);
       });
       fileStream.pipe(req, { end: false });
       fileStream.on('end', () => {
@@ -579,7 +607,7 @@ export class PCSClient {
       params: { method: 'precreate', access_token: this.token },
       data: new URLSearchParams(body),
     });
-    return ensureOk(data);
+    return data;
   }
 
   /** 分片上传（三步上传第二步） */
@@ -642,7 +670,7 @@ export class PCSClient {
       params: { method: 'create', access_token: this.token },
       data: new URLSearchParams(body),
     });
-    return ensureOk(data);
+    return data;
   }
 
   /** 按关键词搜索文件 */
@@ -678,7 +706,7 @@ export class PCSClient {
       baseURL: XPAN_BASE_URL,
       params,
     });
-    return ensureOk(data);
+    return data;
   }
 
   /** 语义搜索（自然语言） */
@@ -702,16 +730,19 @@ export class PCSClient {
     if (options.sources !== undefined) {
       params.sources = JSON.stringify(options.sources);
     }
-    const data = await this.requestData<RawUniSearchResponse>({
-      method: 'post',
-      url: '/xpan/unisearch',
-      baseURL: 'https://pan.baidu.com',
-      params,
-      data: {},
-      headers: {
-        'Content-Type': 'application/json',
+    const data = await this.requestData<RawUniSearchResponse>(
+      {
+        method: 'post',
+        url: '/xpan/unisearch',
+        baseURL: 'https://pan.baidu.com',
+        params,
+        data: {},
+        headers: {
+          'Content-Type': 'application/json',
+        },
       },
-    });
+      { retry: true },
+    );
     const errno = data.errno ?? data.error_no;
     const errmsg = data.errmsg ?? data.error_msg;
     if (errno !== undefined && errno !== 0) {
@@ -760,7 +791,7 @@ export class PCSClient {
       baseURL: XPAN_BASE_URL,
       params,
     });
-    const result = ensureOk(data);
+    const result = data;
     return { ...result, list: result.list ?? [] };
   }
 
@@ -783,7 +814,7 @@ export class PCSClient {
       baseURL: 'https://pan.baidu.com',
       params,
     });
-    return ensureOk(data);
+    return data;
   }
 
   /** 创建文件夹 */
@@ -799,7 +830,7 @@ export class PCSClient {
       params: { method: 'create', access_token: this.token },
       data: new URLSearchParams(body),
     });
-    return ensureOk(data);
+    return data;
   }
 
   /** 移动文件或目录 */
@@ -846,7 +877,7 @@ export class PCSClient {
       params: { method: 'filemanager', opera, access_token: this.token },
       data: new URLSearchParams(body),
     });
-    const result = ensureOk(data);
+    const result = data;
     // Top-level errno=0 only means the batch was accepted; each item carries its own errno.
     const failed = result.info?.find((item) => item.errno !== 0);
     if (failed !== undefined) {
@@ -857,11 +888,17 @@ export class PCSClient {
 
   public resolve(path: string): string {
     const inRoot = path === this.rootdir || path.startsWith(`${this.rootdir}/`);
-    const resolved = inRoot ? join(path) : join(this.rootdir, path);
-    return resolved.length > 1 && resolved.endsWith('/') ? resolved.slice(0, -1) : resolved;
+    const resolved = inRoot
+      ? posixNormalize(path)
+      : posixJoin(this.rootdir, posixNormalize(path.startsWith('/') ? `.${path}` : path));
+    const trimmed = resolved.length > 1 && resolved.endsWith('/') ? resolved.slice(0, -1) : resolved;
+    if (trimmed !== this.rootdir && !trimmed.startsWith(`${this.rootdir}/`)) {
+      throw new Error(`path is outside the app root: ${path}`);
+    }
+    return trimmed;
   }
 
   public normalize(path: string): string {
-    return relative(this.rootdir, path);
+    return posixRelative(this.rootdir, path);
   }
 }

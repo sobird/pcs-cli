@@ -6,7 +6,7 @@ import { isJsonMode, printJson } from '../utils/output';
 
 export const quotaCommand = new Command('quota')
   .description('check your pcs status')
-  .option('-t --token [token]', 'access token')
+  .option('-t --token <token>', 'access token')
   .action(async (options, command) => {
     const { pcs } = command;
     const result = await pcs.quota();

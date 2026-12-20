@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import { Command } from 'commander';
 
 import { relativeLabel, renderFileList } from '../utils/display';
+import { validateIntegerOption } from '../utils/options';
 import { isJsonMode, printJson } from '../utils/output';
 
 function parseCategories(value: string | undefined): number[] | undefined {
@@ -29,6 +30,7 @@ export const semanticCommand = new Command('semantic')
     if (searchType !== 0 && searchType !== 1 && searchType !== 2) {
       throw new Error('search-type must be 0, 1 or 2');
     }
+    validateIntegerOption('num', options.num, { min: 1, max: 500 });
     const dirs = options.dirs
       .split(',')
       .map((part) => part.trim())

@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import { Command } from 'commander';
 
 import { relativeLabel, renderFileList } from '../utils/display';
+import { parseOrder } from '../utils/options';
 import { isJsonMode, printJson } from '../utils/output';
 
 function validateCategory(value: string): void {
@@ -27,10 +28,7 @@ export const categoryCommand = new Command('category')
   .action(async (category, options, command) => {
     const { pcs } = command;
     validateCategory(category);
-    const order = options.order;
-    if (order !== undefined && order !== 'name' && order !== 'time' && order !== 'size') {
-      throw new Error(`Invalid order: ${order}. Expected one of: name, time, size`);
-    }
+    const order = parseOrder(options.order);
 
     const result = await pcs.categoryList(category, {
       parentPath: options.dir,

@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import { Command } from 'commander';
 
+import { validateIntegerOption } from '../utils/options';
 import { isJsonMode, printJson } from '../utils/output';
 
 export const mkdirCommand = new Command('mkdir')
@@ -10,6 +11,7 @@ export const mkdirCommand = new Command('mkdir')
   .option('-t --token <token>', 'access token')
   .action(async (path, options, command) => {
     const { pcs } = command;
+    validateIntegerOption('rtype', options.rtype, { min: 0, max: 3 });
     const result = await pcs.mkdir(path, { rtype: options.rtype });
     if (isJsonMode(command)) {
       printJson(result);

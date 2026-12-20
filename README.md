@@ -134,6 +134,7 @@ pcs list /docs --tree
 - `--tree`：递归列出整个子树（`listall`，自动按 `cursor` 翻页）
 - `--all`：自动按 `start` 翻页拉取当前目录全部条目（与 `--tree` 互斥）
 - `--start` / `--limit`：分页（limit 上限 1000）
+- `--max-pages`：`--all` / `--tree` 自动翻页的上限（默认 50，超过报错）
 - `--order name|time|size`、`--desc`：排序
 - `--folder`：只列目录
 
@@ -220,13 +221,17 @@ pcs upload --concurrency 3
 
 ### download
 
-通过 `filemetas` 获取 dlink 后流式下载（dlink 会 302 到 CDN 节点，自动跟随；若接口返回有效 MD5 会在下载完成后校验，不匹配则删除本地文件并报错）：
+通过 `filemetas` 获取 dlink 后流式下载（dlink 会 302 到 CDN 节点，自动跟随；若接口返回有效 MD5 会在下载完成后校验，先写临时文件、校验通过后再落盘，失败不会破坏已存在的本地文件）：
 
 ```sh
 # 默认递归下载应用根目录下所有文件到当前目录
 pcs download
 pcs download /docs ./docs
+# 下载单个文件
+pcs download /docs/a.txt ./a.txt
 ```
+
+- 目录列表自动翻页；本地文件名会解码 API 返回的 URL 编码路径
 
 ## 文件管理
 
@@ -278,7 +283,7 @@ pcs backup ~/Documents /backup/docs --exclude "*.log,build/**" --concurrency 3 -
 - 文件大小与 mtime 相同直接跳过；mtime 变化但 MD5 相同时跳过上传并更新清单
 - 单个文件失败不会中断其他文件，结束后以非零退出码返回；下次运行只重试变化/失败的文件
 - `--concurrency` 控制上传并发，`--dry-run` 仅输出计划（`planned`）
-- `--prune`：删除远端目录中本地已不存在的文件（危险操作，永久删除，会在上传完成后执行；`--dry-run` 下不执行）
+- `--prune`：删除远端目录中本地已不存在的文件及其遗留空目录（危险操作，永久删除，会在上传完成后执行；`--dry-run` 下不执行）
 
 ### 定时备份
 
@@ -287,7 +292,7 @@ pcs backup ~/Documents /backup/docs --exclude "*.log,build/**" --concurrency 3 -
 cron 示例：
 
 ```cron
-17 3 * * * cd /path/to/project && bunx pcs backup ~/Documents /backup/docs --json >> ~/backup.log 2>&1
+17 3 * * * cd /path/to/project && bunx @sobird/pcs backup ~/Documents /backup/docs --json >> ~/backup.log 2>&1
 ```
 
 macOS launchd 示例（`~/Library/LaunchAgents/com.example.pcs-backup.plist`）：
@@ -302,7 +307,7 @@ macOS launchd 示例（`~/Library/LaunchAgents/com.example.pcs-backup.plist`）�
   <array>
     <string>/path/to/bun</string>
     <string>x</string>
-    <string>pcs</string>
+    <string>@sobird/pcs</string>
     <string>backup</string>
     <string>/Users/you/Documents</string>
     <string>/backup/docs</string>
@@ -318,7 +323,7 @@ macOS launchd 示例（`~/Library/LaunchAgents/com.example.pcs-backup.plist`）�
 </plist>
 ```
 
-> 注意：`access_token` 30 天过期，长期无人值守备份需在失败时执行 `pcs refresh`，刷新失败则需人工 `pcs init` 重新授权。
+> 注意：`access_token` 30 天过期，配置中记录过期时间，过期后命令会在 stderr 提示执行 `pcs refresh`（刷新失败或简化模式需人工 `pcs init` 重新授权）。
 
 ## 其他
 

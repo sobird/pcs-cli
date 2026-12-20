@@ -6,7 +6,7 @@ import { isJsonMode, printJson } from '../utils/output';
 export const userCommand = new Command('user')
   .alias('whoami')
   .description('get current user info')
-  .option('-t --token [token]', 'access token')
+  .option('-t --token <token>', 'access token')
   .action(async (options, command) => {
     const { pcs } = command;
     const info = await pcs.userInfo();
