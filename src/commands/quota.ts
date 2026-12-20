@@ -1,7 +1,6 @@
+import { progress } from '@clack/prompts';
 import bytes from 'bytes';
-import chalk from 'chalk';
 import { Command } from 'commander';
-import Progress from 'progress';
 
 import { isJsonMode, printJson } from '../utils/output';
 
@@ -17,21 +16,15 @@ export const quotaCommand = new Command('quota')
     }
 
     const { quota, used } = result;
+    const percent = quota > 0 ? Math.round((used / quota) * 100) : 0;
+    const label = `${bytes(used)}/${bytes(quota)} ${percent}%`;
     if (process.stdout.isTTY !== true) {
-      const percent = quota > 0 ? Math.round((used / quota) * 100) : 0;
-      console.log(`${bytes(used)}/${bytes(quota)} ${percent}%`);
+      console.log(label);
       return;
     }
 
-    const bar = new Progress(':bar :used/:quota :percent', {
-      complete: '█',
-      incomplete: chalk.green('░'),
-      width: 30,
-      total: quota,
-    });
-    bar.tick(used, {
-      used: bytes(used),
-      quota: bytes(quota),
-    });
-    console.log('');
+    const bar = progress({ max: quota > 0 ? quota : 1, size: 30 });
+    bar.start(label);
+    bar.advance(used, label);
+    bar.stop(label);
   });

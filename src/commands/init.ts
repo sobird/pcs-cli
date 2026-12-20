@@ -1,14 +1,22 @@
 import { existsSync } from 'node:fs';
 
+import { cancel, confirm, isCancel, text } from '@clack/prompts';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import open from 'open';
-import prompts, { type PromptObject } from 'prompts';
 
 import { DeviceCodeGrant, ImplicitGrant } from '../services/auth';
 import { writeConfig } from '../utils/config';
 import { PCS_CONF } from '../utils/constants';
 import { link } from '../utils/link';
+
+async function promptText(message: string): Promise<string | undefined> {
+  const value = await text({ message });
+  if (isCancel(value)) {
+    return undefined;
+  }
+  return value;
+}
 
 async function getAccessTokenByImplicitGrant(options: ReturnType<typeof initCommand.opts>) {
   const oauth = new ImplicitGrant({
@@ -28,12 +36,7 @@ async function getAccessTokenByImplicitGrant(options: ReturnType<typeof initComm
   );
   console.log('4. Copy it and paste here, then press Enter.');
 
-  const { accessToken } = (await prompts({
-    type: 'text',
-    name: 'accessToken',
-    message: 'access token',
-  })) as { accessToken?: string };
-
+  const accessToken = await promptText('access token');
   if (accessToken === undefined || accessToken === '') {
     return;
   }
@@ -58,14 +61,17 @@ async function getAccessTokenByDeviceCode(options: ReturnType<typeof initCommand
 
   await open(authorizeURL);
 
-  const { confirm } = (await prompts({
-    type: 'confirm',
-    name: 'confirm',
+  const shouldContinue = await confirm({
     message: 'Press Enter to continue',
-    initial: true,
-  })) as { confirm?: boolean };
+    initialValue: true,
+  });
 
-  if (confirm) {
+  if (isCancel(shouldContinue)) {
+    cancel('Initialization cancelled');
+    return;
+  }
+
+  if (shouldContinue) {
     const tokens = await oauth.authorize(deviceCode.device_code);
     console.log(chalk.green('Successfully initialized'));
     console.log(`access_token: ${chalk.yellowBright(tokens.access_token)}`);
@@ -89,32 +95,26 @@ export const initCommand = new Command('init')
           'Baidu pcs initialization will be begin. If you have already configured before, your old settings will be overwritten.',
         ),
       );
-      const { confirm } = (await prompts({
-        type: 'confirm',
-        name: 'confirm',
+      const shouldContinue = await confirm({
         message: 'Can you confirm?',
-        initial: false,
-      })) as { confirm?: boolean };
+        initialValue: false,
+      });
 
-      if (!confirm) {
+      if (isCancel(shouldContinue) || !shouldContinue) {
         return;
       }
     }
 
-    const questions: PromptObject[] = [];
-    (['name', 'key', 'secret'] as const).forEach((item) => {
+    for (const item of ['name', 'key', 'secret'] as const) {
       if (options[item] === '') {
-        questions.push({
-          type: 'text',
-          name: item,
-          message: `Please enter baidu app ${item}`,
-        });
+        // oxlint-disable-next-line no-await-in-loop
+        const value = await promptText(`Please enter baidu app ${item}`);
+        if (value === undefined) {
+          cancel('Initialization cancelled');
+          return;
+        }
+        options[item] = value;
       }
-    });
-
-    if (questions.length > 0) {
-      const answers = (await prompts(questions)) as Partial<Record<'name' | 'key' | 'secret', string>>;
-      Object.assign(options, answers);
     }
 
     if (!options.name || !options.key) {

@@ -1,6 +1,6 @@
+import { cancel, confirm, isCancel } from '@clack/prompts';
 import chalk from 'chalk';
 import { Command } from 'commander';
-import prompts from 'prompts';
 
 import { isJsonMode, printJson } from '../utils/output';
 
@@ -15,14 +15,16 @@ export const deleteCommand = new Command('delete')
       console.log(
         chalk.redBright('You are about to delete the root directory of the application, which will lose all data'),
       );
-      const { confirm } = (await prompts({
-        type: 'confirm',
-        name: 'confirm',
+      const shouldContinue = await confirm({
         message: 'Are you sure you want to continue?',
-        initial: false,
-      })) as { confirm?: boolean };
+        initialValue: false,
+      });
 
-      if (!confirm) {
+      if (isCancel(shouldContinue)) {
+        cancel('Delete cancelled');
+        return;
+      }
+      if (!shouldContinue) {
         return;
       }
     }

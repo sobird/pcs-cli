@@ -6,8 +6,8 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios';
-import Progress from 'progress';
 
+import { createProgress } from '../../utils/progress';
 import { PCSApiError, type RetryOptions, withRetry } from '../../utils/retry';
 import {
   ensureOk,
@@ -395,25 +395,19 @@ export class PCSClient {
     });
 
     const totalLength = Number(headers['content-length']);
-    const progressBar =
-      process.stdout.isTTY === true && Number.isFinite(totalLength) && totalLength > 0
-        ? new Progress(' downloading [:bar] :rate/bps :percent :etas', {
-            complete: '=',
-            incomplete: ' ',
-            width: 40,
-            total: totalLength,
-          })
-        : undefined;
+    const progressBar = createProgress(totalLength, 'Downloading');
 
     const writer = fs.createWriteStream(local);
     const finished = pipeline(data, writer);
     data.on('data', (chunk: Buffer) => {
-      progressBar?.tick(chunk.length);
+      progressBar?.advance(chunk.length);
     });
 
     try {
       await finished;
+      progressBar?.stop();
     } catch (error) {
+      progressBar?.error();
       fs.rmSync(local, { force: true });
       throw error;
     }
@@ -436,15 +430,7 @@ export class PCSClient {
     const payload = `--${boundaryKey}\r\nContent-Type: text/plain\r\nContent-Disposition: form-data; name="file"; filename="${options.filename.replace(/["\r\n]/gu, '_')}"\r\n\r\n`;
     const enddata = `\r\n--${boundaryKey}--`;
     const contentLength = Buffer.byteLength(payload) + Buffer.byteLength(enddata) + partSize;
-    const progressBar =
-      options.showProgress && process.stdout.isTTY === true
-        ? new Progress('[:bar] :rate/bps :percent :etas', {
-            complete: '=',
-            incomplete: ' ',
-            width: 40,
-            total: partSize,
-          })
-        : undefined;
+    const progressBar = options.showProgress ? createProgress(partSize, `Uploading ${options.filename}`) : undefined;
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -472,16 +458,19 @@ export class PCSClient {
               if (res.statusCode !== undefined && res.statusCode >= 400) {
                 throw new Error(`upload failed: ${uploadErrorMessage(body, res.statusCode)}`);
               }
+              progressBar?.stop();
               settle(() => {
                 resolve(body);
               });
             } catch (err) {
+              progressBar?.error();
               settle(() => {
                 reject(err instanceof Error ? err : new Error(String(err)));
               });
             }
           });
           res.on('error', (err) => {
+            progressBar?.error();
             settle(() => {
               reject(err);
             });
@@ -490,6 +479,7 @@ export class PCSClient {
       );
 
       req.on('error', (err) => {
+        progressBar?.error();
         settle(() => {
           reject(err);
         });
@@ -504,6 +494,7 @@ export class PCSClient {
         ? fs.createReadStream(options.localPath)
         : fs.createReadStream(options.localPath, { start, end: endExclusive - 1 });
       fileStream.on('error', (err) => {
+        progressBar?.error();
         req.destroy();
         settle(() => {
           reject(err);
@@ -514,7 +505,7 @@ export class PCSClient {
         req.end(enddata);
       });
       fileStream.on('data', (chunk: Buffer) => {
-        progressBar?.tick(chunk.length);
+        progressBar?.advance(chunk.length);
       });
     });
   }
