@@ -10,7 +10,7 @@
  * sobird<i@sobird.me> at 2025/12/22 18:18:33 created.
  */
 
-import { BaseOAuthClient, type OAuthClientConfig, type OAuthTokenResponse } from './OAuth';
+import { BaseOAuthClient, type OAuthClientConfig, type OAuthTokenResponse } from './oauth';
 
 export interface OAuthImplicitGrantConfig extends OAuthClientConfig {
   response_type: 'token';

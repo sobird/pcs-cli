@@ -41,7 +41,7 @@ await mock.module('node:https', () => ({
 }));
 
 // Import after mocking node:https so PCSClient picks up the mocked module.
-const { PCSClient: Client } = await import('./pcs');
+const { PCSClient: Client } = await import('./client');
 
 function setupRequest() {
   const captured: Captured = { chunks: [] };

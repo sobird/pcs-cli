@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 
 import axios, { type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios';
 
-import { PCSClient } from './pcs';
+import { PCSClient } from './client';
 
 class TestPCSClient extends PCSClient {
   public setAdapter(adapter: AxiosAdapter): void {

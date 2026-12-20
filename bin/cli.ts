@@ -1,4 +1,4 @@
 #!/usr/bin/env node
 
 // oxlint-disable-next-line import/no-unassigned-import
-import '../src/index';
+import '../src/cli';

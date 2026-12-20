@@ -6,9 +6,9 @@ import open from 'open';
 import prompts, { type PromptObject } from 'prompts';
 
 import { DeviceCodeGrant, ImplicitGrant } from '../services/auth';
-import { link } from '../utils';
 import { writeConfig } from '../utils/config';
 import { PCS_CONF } from '../utils/constants';
+import { link } from '../utils/link';
 
 async function getAccessTokenByImplicitGrant(options: ReturnType<typeof initCommand.opts>) {
   const oauth = new ImplicitGrant({

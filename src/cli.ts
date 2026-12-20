@@ -23,12 +23,12 @@ import {
   mediaCommand,
   semanticCommand,
   metasCommand,
-} from './command';
+} from './commands';
 import { PCSClient } from './services/pcs';
-import { link } from './utils';
 import { readConfig } from './utils/config';
 import { CREATE_APP_URL, APP_LIST_URL } from './utils/constants';
 import { handleError } from './utils/error';
+import { link } from './utils/link';
 
 declare module 'commander' {
   interface Command {

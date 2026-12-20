@@ -12,7 +12,7 @@
  * sobird<i@sobird.me> at 2025/12/22 17:43:07 created.
  */
 
-import { BaseOAuthClient, type OAuthClientConfig, type OAuthTokenResponse } from './OAuth';
+import { BaseOAuthClient, type OAuthClientConfig, type OAuthTokenResponse } from './oauth';
 
 export interface OAuthAuthorizationCodeConfig extends OAuthClientConfig {
   response_type: 'code';
