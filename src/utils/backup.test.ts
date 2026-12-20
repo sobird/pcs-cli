@@ -92,6 +92,13 @@ describe('backup helpers', () => {
     });
   });
 
+  it('reports the manifest path when the manifest file is corrupt', () => {
+    const corruptedPath = join(dir, 'broken.json');
+    writeFileSync(corruptedPath, '{ not json');
+
+    expect(() => readManifest(corruptedPath, '/local', '/backup')).toThrow(corruptedPath);
+  });
+
   it('flushes manifest writes in batches and only when changed', () => {
     const manifest: BackupManifest = { version: 1, localRoot: '/local', remoteRoot: '/backup', entries: {} };
     const writes: string[] = [];

@@ -91,7 +91,8 @@ export function readManifest(filePath: string, localRoot: string, remoteRoot: st
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       return createEmptyManifest(localRoot, remoteRoot);
     }
-    throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`failed to read manifest ${filePath}: ${message}`, { cause: error });
   }
 }
 

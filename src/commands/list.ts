@@ -29,6 +29,9 @@ export const listCommand = new Command('list')
     if (options.all && options.start !== 0) {
       throw new Error('--start cannot be used with --all');
     }
+    if (options.tree && options.start !== 0) {
+      throw new Error('--start cannot be used with --tree');
+    }
     validateIntegerOption('start', options.start, { min: 0 });
     validateIntegerOption('limit', options.limit, { min: 1, max: 1000 });
     const maxPages = validateIntegerOption('max-pages', options.maxPages, { min: 1 });

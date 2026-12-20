@@ -66,6 +66,7 @@ interface BackupSummary {
   skipped: number;
   failed: number;
   pruned: number;
+  prunedDirs?: string[];
   bytesUploaded: number;
 }
 
@@ -90,6 +91,18 @@ function runCli(args: string[], options: { cwd?: string } = {}): string {
   return result.stdout ?? '';
 }
 
+function runCliFailure(
+  args: string[],
+  options: { cwd?: string } = {},
+): { status: number | null; stdout: string; stderr: string } {
+  const result = spawnSync(process.execPath, [binPath, ...args], {
+    encoding: 'utf8',
+    cwd: options.cwd ?? projectRoot,
+    env: process.env,
+  });
+  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+}
+
 function runJson<T>(args: string[], options: { cwd?: string } = {}): T {
   const output = runCli([...args, '--json'], options);
   const parsed: T = JSON.parse(output);
@@ -112,10 +125,13 @@ async function main(): Promise<void> {
   const downloadDir = join(localDir, 'download');
   const smallName = `small-${token}.txt`;
   const bigName = `big-${token}.bin`;
+  const unicodeName = `中文 文件-${token}.txt`;
   const smallContent = `hello pcs e2e ${token}\n`;
+  const unicodeContent = `unicode pcs e2e ${token}`;
   const bigSize = 4 * 1024 * 1024 + 300;
   const bigContent = Buffer.alloc(bigSize, 0x42);
   writeFileSync(join(localDir, smallName), smallContent);
+  writeFileSync(join(localDir, unicodeName), unicodeContent);
   writeFileSync(join(localDir, bigName), bigContent);
 
   let remoteCleaned = false;
@@ -150,10 +166,13 @@ async function main(): Promise<void> {
     step('upload large file (multi-slice)');
     runCli(['upload', bigName, remoteDir], { cwd: localDir });
 
+    step('upload file with unicode and space in name');
+    runCli(['upload', unicodeName, remoteDir], { cwd: localDir });
+
     step('list remote dir');
     const listed = runJson<FileItem[]>(['list', remoteDir]);
     const listedFiles = listed.filter((item) => item.isdir === 0);
-    assert.equal(listedFiles.length, 2, 'expected 2 uploaded files');
+    assert.equal(listedFiles.length, 3, 'expected 3 uploaded files');
     assert.ok(
       listed.some((item) => item.isdir === 1 && item.path.endsWith('/sub')),
       'expected sub directory in listing',
@@ -173,7 +192,7 @@ async function main(): Promise<void> {
     assert.notEqual(page1[0].fs_id, page2[0].fs_id);
 
     step('list --tree');
-    const tree = runJson<FileItem[]>(['list', remoteDir, '--tree']);
+    const tree = runJson<FileItem[]>(['list', remoteDir, '--tree', '--max-pages', '1']);
     assert.ok(
       tree.some((item) => item.path.endsWith(smallName)),
       'tree should include small file',
@@ -202,6 +221,8 @@ async function main(): Promise<void> {
     assert.equal(metas.length, 1);
     assert.equal(metas[0].fs_id, smallItem.fs_id);
     assert.ok(typeof metas[0].dlink === 'string' && metas[0].dlink.startsWith('http'), 'expected dlink');
+    const metaText = runCli(['meta', `${remoteDir}/${smallName}`]);
+    assert.ok(metaText.includes(`fs_id: ${String(smallItem.fs_id)}`), 'meta text output should include fs_id');
 
     step('copy + rename + move');
     const copied = runJson<FileManagerResult>([
@@ -252,11 +273,19 @@ async function main(): Promise<void> {
     const relativeDir = remoteDir.replace(/^\//u, '');
     const downloadedSmall = join(downloadDir, relativeDir, 'moved.txt');
     const downloadedBig = join(downloadDir, relativeDir, bigName);
+    const downloadedUnicode = join(downloadDir, relativeDir, unicodeName);
     assert.ok(existsSync(downloadedSmall), 'moved.txt should be downloaded');
     assert.ok(existsSync(downloadedBig), 'big file should be downloaded');
+    assert.ok(existsSync(downloadedUnicode), 'unicode-named file should be downloaded with decoded local name');
     assert.equal(readFileSync(downloadedSmall, 'utf8'), smallContent);
+    assert.equal(readFileSync(downloadedUnicode, 'utf8'), unicodeContent);
     assert.equal(statSync(downloadedBig).size, bigSize);
     assert.equal(md5FileSync(downloadedBig), md5FileSync(join(localDir, bigName)));
+
+    step('download single file');
+    const singleTarget = join(localDir, 'single-download.txt');
+    runCli(['download', `${remoteDir}/${unicodeName}`, singleTarget]);
+    assert.equal(readFileSync(singleTarget, 'utf8'), unicodeContent);
 
     step('incremental backup');
     const backupSource = join(localDir, 'backup-src');
@@ -287,8 +316,12 @@ async function main(): Promise<void> {
     ]);
     assert.equal(backupPruned.pruned, 1);
     assert.equal(backupPruned.failed, 0);
+    assert.deepEqual(backupPruned.prunedDirs, ['sub']);
     const backupListAfterPrune = runJson<FileItem[]>(['list', backupRemote, '--tree']);
     assert.ok(!backupListAfterPrune.some((item) => item.path.endsWith('backup-src/sub/b2.txt')));
+    const backupDirList = runJson<FileItem[]>(['list', backupRemote]);
+    assert.ok(backupDirList.some((item) => item.path.endsWith('b1.txt')));
+    assert.ok(!backupDirList.some((item) => item.path.endsWith('/sub')), 'empty remote dir should be pruned');
 
     step('batch delete files');
     const deleted = runJson<FileManagerResult>(['rm', `${remoteDir}/moved.txt`, `${remoteDir}/${bigName}`]);
@@ -303,6 +336,14 @@ async function main(): Promise<void> {
     const cleanup = runJson<FileManagerResult>(['rm', remoteDir]);
     assert.equal(cleanup.errno, 0);
     remoteCleaned = true;
+
+    step('CLI validation before API calls');
+    const allStartConflict = runCliFailure(['list', '--all', '--start', '5']);
+    assert.notEqual(allStartConflict.status, 0);
+    assert.ok(allStartConflict.stderr.includes('--start cannot be used with --all'));
+    const treeStartConflict = runCliFailure(['list', '--tree', '--start', '5']);
+    assert.notEqual(treeStartConflict.status, 0);
+    assert.ok(treeStartConflict.stderr.includes('--start cannot be used with --tree'));
 
     step('completion');
     const completion = runCli(['completion', 'zsh']);

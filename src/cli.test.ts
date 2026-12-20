@@ -143,6 +143,15 @@ describe('CLI integration', () => {
     }
   });
 
+  it('rejects --tree combined with a non-zero --start', () => {
+    writeValidConfig(emptyHome);
+
+    const { status, stderr } = runCli(['list', '--tree', '--start', '5'], { HOME: emptyHome });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('--start cannot be used with --tree');
+  });
+
   it('requires a value for the token option', () => {
     writeValidConfig(emptyHome);
 
