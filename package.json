@@ -38,6 +38,7 @@
     "format:check": "oxfmt --check",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
+    "prepare": "husky",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
@@ -63,9 +64,17 @@
     "@types/progress": "^2.0.7",
     "@types/prompts": "^2.4.9",
     "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
     "typescript": "^5.9.3"
+  },
+  "lint-staged": {
+    "*.{js,mjs,cjs,jsx,ts,tsx}": [
+      "oxlint --fix",
+      "oxfmt"
+    ],
+    "*.{json,jsonc,yaml,yml,md}": "oxfmt"
   },
   "engines": {
     "node": ">=20"
