@@ -7,7 +7,7 @@ import { basename, join } from 'node:path';
 
 import {
   afterEach, beforeEach, describe, expect, it,
-} from 'vitest';
+} from 'bun:test';
 
 import { uploadLocalFile, type UploadablePCS } from './upload';
 

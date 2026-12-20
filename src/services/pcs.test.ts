@@ -10,8 +10,8 @@ import axios, {
   type AxiosAdapter, type InternalAxiosRequestConfig,
 } from 'axios';
 import {
-  afterEach, beforeEach, describe, expect, it, vi,
-} from 'vitest';
+  afterEach, beforeEach, describe, expect, it, mock, spyOn,
+} from 'bun:test';
 
 import { PCSClient } from './pcs';
 
@@ -41,13 +41,13 @@ function mockAdapter(
 
 describe('PCSClient endpoints', () => {
   afterEach(() => {
-    vi.restoreAllMocks();
+    mock.restore();
   });
 
   it('delete uses the configured axios instance (baseURL)', async () => {
     const client = new TestPCSClient('myapp', 'token');
     const requests = mockAdapter(client, () => ({}));
-    const bareGet = vi.spyOn(axios, 'get').mockRejectedValue(new Error('bare axios must not be used'));
+    const bareGet = spyOn(axios, 'get').mockRejectedValue(new Error('bare axios must not be used'));
 
     await client['delete']('/file.txt');
 
@@ -65,7 +65,7 @@ describe('PCSClient endpoints', () => {
   it('fetch uses the configured axios instance (baseURL)', async () => {
     const client = new TestPCSClient('myapp', 'token');
     const requests = mockAdapter(client, () => ({}));
-    const bareGet = vi.spyOn(axios, 'get').mockRejectedValue(new Error('bare axios must not be used'));
+    const bareGet = spyOn(axios, 'get').mockRejectedValue(new Error('bare axios must not be used'));
 
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     await client.fetch('https://example.com/a.zip', '/save');
@@ -85,7 +85,7 @@ describe('PCSClient endpoints', () => {
   it('createSuperFile uses the configured axios instance (baseURL)', async () => {
     const client = new TestPCSClient('myapp', 'token');
     const requests = mockAdapter(client, () => ({}));
-    const bareGet = vi.spyOn(axios, 'get').mockRejectedValue(new Error('bare axios must not be used'));
+    const bareGet = spyOn(axios, 'get').mockRejectedValue(new Error('bare axios must not be used'));
 
     await client.createSuperFile('/big.bin', { block_list: ['a'] });
 

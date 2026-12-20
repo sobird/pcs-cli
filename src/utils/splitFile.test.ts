@@ -4,6 +4,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 
+import {
+  afterAll, beforeAll, describe, expect, test,
+} from 'bun:test';
+
 import { splitFile } from './splitFile';
 
 describe('splitFile', () => {

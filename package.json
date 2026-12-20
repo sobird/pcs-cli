@@ -41,8 +41,7 @@
   "scripts": {
     "dev": "bun bin/dev.ts",
     "build": "bun scripts/build.ts",
-    "test": "vitest",
-    "test:run": "vitest run",
+    "test": "bun test",
     "lint": "eslint",
     "lint:fix": "eslint --fix",
     "typecheck": "tsc --noEmit"
@@ -71,8 +70,7 @@
     "eslint": "^10.0.2",
     "eslint-config-sobird": "1.0.5",
     "husky": "^9.1.7",
-    "typescript": "^5.9.3",
-    "vitest": "^4.0.18"
+    "typescript": "^5.9.3"
   },
   "trustedDependencies": [
     "esbuild",

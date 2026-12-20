@@ -5,16 +5,8 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 
 import {
-  afterEach, beforeEach, describe, expect, it, vi,
-} from 'vitest';
-
-const mocks = vi.hoisted(() => ({
-  request: vi.fn(),
-}));
-
-vi.mock('node:https', () => ({
-  default: { request: mocks.request },
-}));
+  afterEach, beforeEach, describe, expect, it, mock,
+} from 'bun:test';
 
 interface Captured {
   path?: string;
@@ -41,7 +33,15 @@ class FakeRequest extends Writable {
   }
 }
 
-// Import after vi.mock so PCSClient picks up the mocked node:https module.
+const requestMock = mock((_options: { path?: string }, _callback?: ResponseCallback): FakeRequest => {
+  throw new Error('request mock is not configured');
+});
+
+await mock.module('node:https', () => ({
+  default: { request: requestMock },
+}));
+
+// Import after mocking node:https so PCSClient picks up the mocked module.
 const { PCSClient: Client } = await import('./pcs');
 
 function setupRequest() {
@@ -49,7 +49,8 @@ function setupRequest() {
   let req: FakeRequest | undefined;
   let onResponse: ResponseCallback | undefined;
 
-  mocks.request.mockImplementation((options: { path?: string }, callback?: ResponseCallback) => {
+  requestMock.mockClear();
+  requestMock.mockImplementation((options: { path?: string }, callback?: ResponseCallback) => {
     captured.path = options.path;
     onResponse = callback;
     req = new FakeRequest(captured);
@@ -89,7 +90,6 @@ describe('PCSClient.upload', () => {
     dir = mkdtempSync(join(tmpdir(), 'pcs-upload-http-test-'));
     file = join(dir, 'local.txt');
     writeFileSync(file, 'hello');
-    vi.clearAllMocks();
   });
 
   afterEach(() => {

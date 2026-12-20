@@ -8,7 +8,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
-    "types": ["node", "bun", "vitest/globals"],
+    "types": ["node", "bun"],
 
     "strict": true,
     "noFallthroughCasesInSwitch": true,
@@ -16,7 +16,6 @@
     "noImplicitReturns": true,
 
     "noEmit": true,
-    "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,

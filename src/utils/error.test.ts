@@ -1,7 +1,7 @@
-import { CommanderError } from 'commander';
 import {
-  afterEach, beforeEach, describe, expect, it, vi,
-} from 'vitest';
+  afterEach, beforeEach, describe, expect, it, mock, spyOn,
+} from 'bun:test';
+import { CommanderError } from 'commander';
 
 import { handleError } from './error';
 
@@ -14,13 +14,13 @@ function axiosErrorWithData(data: unknown): Error {
 
 describe('handleError', () => {
   beforeEach(() => {
-    process.exitCode = undefined;
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.exitCode = 0;
+    spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    process.exitCode = undefined;
-    vi.restoreAllMocks();
+    process.exitCode = 0;
+    mock.restore();
   });
 
   it('prints pcs api error code and message and sets exitCode 1', () => {
@@ -48,7 +48,7 @@ describe('handleError', () => {
     handleError(new CommanderError(0, 'commander.helpDisplayed', '(outputHelp)'));
 
     expect(console.error).not.toHaveBeenCalled();
-    expect(process.exitCode).toBeUndefined();
+    expect(process.exitCode).toBe(0);
   });
 
   it('does not reprint commander errors that commander already printed', () => {
