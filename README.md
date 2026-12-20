@@ -3,7 +3,10 @@
 百度个人云存储命令行接口
 
 [![npm][npm]][npm-url]
-[![Build Status][build-status]][build-status-url]
+[![CI][build-status]][build-status-url]
+[![License][license]][license-url]
+[![Node][node]][node-url]
+[![Bun][bun]][bun-url]
 [![Install Size][size]][size-url]
 
 ## 安装
@@ -177,7 +180,13 @@ pcs completion zsh > "${fpath[1]}/_pcs"
 
 [npm]: https://img.shields.io/npm/v/@sobird/pcs.svg
 [npm-url]: https://www.npmjs.com/package/@sobird/pcs
-[build-status]: https://img.shields.io/github/actions/workflow/status/sobird/pcs-cli/release.yml?label=CI&logo=github
-[build-status-url]: https://github.com/sobird/pcs-cli/actions
+[build-status]: https://img.shields.io/github/actions/workflow/status/sobird/pcs-cli/ci.yml?label=CI&logo=github
+[build-status-url]: https://github.com/sobird/pcs-cli/actions/workflows/ci.yml
+[license]: https://img.shields.io/npm/l/@sobird/pcs.svg
+[license-url]: https://github.com/sobird/pcs-cli/blob/master/LICENSE
+[node]: https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white
+[node-url]: https://nodejs.org/
+[bun]: https://img.shields.io/badge/bun-1.4.5-f9f1e1?logo=bun&logoColor=black
+[bun-url]: https://bun.sh/
 [size]: https://packagephobia.com/badge?p=@sobird/pcs
 [size-url]: https://packagephobia.com/result?p=@sobird/pcs
