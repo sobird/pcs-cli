@@ -710,7 +710,7 @@ export class PCSClient {
 
     const totalLength = Number(headers['content-length']);
     const progressBar =
-      Number.isFinite(totalLength) && totalLength > 0
+      process.stdout.isTTY === true && Number.isFinite(totalLength) && totalLength > 0
         ? new Progress(' downloading [:bar] :rate/bps :percent :etas', {
             complete: '=',
             incomplete: ' ',
@@ -750,14 +750,15 @@ export class PCSClient {
     const payload = `--${boundaryKey}\r\nContent-Type: text/plain\r\nContent-Disposition: form-data; name="file"; filename="${options.filename.replace(/["\r\n]/gu, '_')}"\r\n\r\n`;
     const enddata = `\r\n--${boundaryKey}--`;
     const contentLength = Buffer.byteLength(payload) + Buffer.byteLength(enddata) + partSize;
-    const progressBar = options.showProgress
-      ? new Progress('[:bar] :rate/bps :percent :etas', {
-          complete: '=',
-          incomplete: ' ',
-          width: 40,
-          total: partSize,
-        })
-      : undefined;
+    const progressBar =
+      options.showProgress && process.stdout.isTTY === true
+        ? new Progress('[:bar] :rate/bps :percent :etas', {
+            complete: '=',
+            incomplete: ' ',
+            width: 40,
+            total: partSize,
+          })
+        : undefined;
 
     return new Promise((resolve, reject) => {
       let settled = false;

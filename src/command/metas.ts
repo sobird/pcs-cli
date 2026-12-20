@@ -1,5 +1,7 @@
 import { Command } from 'commander';
 
+import { printJson } from '../utils/output';
+
 export const metasCommand = new Command('metas')
   .description('query file info by fsid(s)')
   .argument('<fsids...>', 'file fsid(s)')
@@ -7,7 +9,8 @@ export const metasCommand = new Command('metas')
   .option('--thumb', 'include thumbnails')
   .option('--extra', 'include extra info')
   .option('-t --token <token>', 'access token')
-  .action(async (fsids, options, { pcs }) => {
+  .action(async (fsids, options, command) => {
+    const { pcs } = command;
     const ids = fsids.map((value) => {
       const id = Number(value);
       if (!Number.isInteger(id) || id <= 0) {
@@ -21,5 +24,5 @@ export const metasCommand = new Command('metas')
       thumb: options.thumb,
       extra: options.extra,
     });
-    console.log(JSON.stringify(result.list ?? [], null, 2));
+    printJson(result.list ?? []);
   });

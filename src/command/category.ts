@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import { Command } from 'commander';
 
 import { relativeLabel, renderFileList } from '../utils/display';
+import { isJsonMode, printJson } from '../utils/output';
 
 function validateCategory(value: string): void {
   if (!/^[1-7](,[1-7])*$/u.test(value)) {
@@ -23,14 +24,15 @@ export const categoryCommand = new Command('category')
   .option('--order <field>', 'sort field: name, time, size')
   .option('--desc', 'sort descending')
   .option('-t --token <token>', 'access token')
-  .action(async (category, options, { pcs }) => {
+  .action(async (category, options, command) => {
+    const { pcs } = command;
     validateCategory(category);
     const order = options.order;
     if (order !== undefined && order !== 'name' && order !== 'time' && order !== 'size') {
       throw new Error(`Invalid order: ${order}. Expected one of: name, time, size`);
     }
 
-    const { list = [], has_more: hasMore } = await pcs.categoryList(category, {
+    const result = await pcs.categoryList(category, {
       parentPath: options.dir,
       ext: options.ext,
       recursion: options.recursive,
@@ -40,7 +42,12 @@ export const categoryCommand = new Command('category')
       order,
       desc: options.desc,
     });
+    if (isJsonMode(command)) {
+      printJson(result);
+      return;
+    }
 
+    const { list = [], has_more: hasMore } = result;
     if (list.length === 0) {
       console.log(chalk.yellow('No matching files'));
       return;

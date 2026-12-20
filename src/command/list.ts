@@ -3,6 +3,7 @@ import { basename } from 'node:path/posix';
 import { Command } from 'commander';
 
 import { decodePath, relativeLabel, renderFileList } from '../utils/display';
+import { isJsonMode, printJson } from '../utils/output';
 
 export const listCommand = new Command('list')
   .description('list directory contents')
@@ -15,7 +16,8 @@ export const listCommand = new Command('list')
   .option('--order <field>', 'sort field: name, time, size')
   .option('--desc', 'sort descending')
   .option('--folder', 'only list folders')
-  .action(async (path, options, { pcs }) => {
+  .action(async (path, options, command) => {
+    const { pcs } = command;
     const order = options.order;
     if (order !== undefined && order !== 'name' && order !== 'time' && order !== 'size') {
       throw new Error(`Invalid order: ${order}. Expected one of: name, time, size`);
@@ -27,6 +29,10 @@ export const listCommand = new Command('list')
         desc: options.desc,
         limit: options.limit,
       });
+      if (isJsonMode(command)) {
+        printJson(files);
+        return;
+      }
       if (files.length === 0) {
         console.log('Empty directory');
         return;
@@ -42,6 +48,10 @@ export const listCommand = new Command('list')
       desc: options.desc,
       folder: options.folder,
     });
+    if (isJsonMode(command)) {
+      printJson(list);
+      return;
+    }
 
     console.log(
       renderFileList(list, (item) => {

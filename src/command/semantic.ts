@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import { Command } from 'commander';
 
 import { relativeLabel, renderFileList } from '../utils/display';
+import { isJsonMode, printJson } from '../utils/output';
 
 function parseCategories(value: string | undefined): number[] | undefined {
   if (value === undefined || value === '') {
@@ -22,7 +23,8 @@ export const semanticCommand = new Command('semantic')
   .option('-n, --num <number>', 'max results (1-500)', Number)
   .option('--search-type <number>', '0 simple, 1 semantic, 2 auto', Number, 2)
   .option('-t --token <token>', 'access token')
-  .action(async (query, options, { pcs }) => {
+  .action(async (query, options, command) => {
+    const { pcs } = command;
     const searchType = options.searchType;
     if (searchType !== 0 && searchType !== 1 && searchType !== 2) {
       throw new Error('search-type must be 0, 1 or 2');
@@ -33,13 +35,18 @@ export const semanticCommand = new Command('semantic')
       .filter((part) => part !== '');
     const categories = parseCategories(options.categories);
 
-    const { list = [] } = await pcs.uniSearch(query, {
+    const result = await pcs.uniSearch(query, {
       dirs,
       categories,
       num: options.num,
       searchType,
     });
+    if (isJsonMode(command)) {
+      printJson(result);
+      return;
+    }
 
+    const { list = [] } = result;
     if (list.length === 0) {
       console.log(
         chalk.yellow('No matching files (empty result may also mean the app lacks semantic search permission)'),

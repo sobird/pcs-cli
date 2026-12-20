@@ -2,12 +2,15 @@ import chalk from 'chalk';
 import { Command } from 'commander';
 import prompts from 'prompts';
 
+import { isJsonMode, printJson } from '../utils/output';
+
 export const deleteCommand = new Command('delete')
   .alias('rm')
   .description('delete remote file(s)')
   .argument('<remote...>', 'remote paths')
   .option('-t --token <token>', 'access token')
-  .action(async (remotes, options, { pcs }) => {
+  .action(async (remotes, options, command) => {
+    const { pcs } = command;
     if (remotes.some((remote) => pcs.resolve(remote) === pcs.resolve('/'))) {
       console.log(
         chalk.redBright('You are about to delete the root directory of the application, which will lose all data'),
@@ -24,6 +27,10 @@ export const deleteCommand = new Command('delete')
       }
     }
 
-    await pcs.deleteMany(remotes);
+    const result = await pcs.deleteMany(remotes);
+    if (isJsonMode(command)) {
+      printJson(result);
+      return;
+    }
     console.log(`${chalk.green('Deleted')} ${remotes.join(', ')}`);
   });

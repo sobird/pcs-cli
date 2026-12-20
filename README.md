@@ -23,6 +23,13 @@ npm i -g @sobird/pcs
 pcs [command] [options]
 ```
 
+查询及管理命令支持全局 `--json` 输出，便于脚本处理（放在子命令前后均可）：
+
+```sh
+pcs --json user
+pcs list --json
+```
+
 ### 可用命令
 
 ```bash

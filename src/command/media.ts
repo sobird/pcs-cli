@@ -3,6 +3,7 @@ import { Command } from 'commander';
 
 import type { PCSMediaListType } from '../services/pcs';
 import { relativeLabel, renderFileList } from '../utils/display';
+import { isJsonMode, printJson } from '../utils/output';
 
 function resolveMediaType(value: string): PCSMediaListType {
   switch (value) {
@@ -33,7 +34,8 @@ export const mediaCommand = new Command('media')
   .option('--desc', 'sort descending')
   .option('--no-recursive', 'list current directory only')
   .option('-t --token <token>', 'access token')
-  .action(async (type, options, { pcs }) => {
+  .action(async (type, options, command) => {
+    const { pcs } = command;
     const mediaType = resolveMediaType(type);
     const order = options.order;
     if (order !== undefined && order !== 'name' && order !== 'time' && order !== 'size') {
@@ -48,6 +50,10 @@ export const mediaCommand = new Command('media')
       desc: options.desc,
       recursion: options.recursive,
     });
+    if (isJsonMode(command)) {
+      printJson(files);
+      return;
+    }
 
     if (files.length === 0) {
       console.log(chalk.yellow('No matching files'));
