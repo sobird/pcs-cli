@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.8.0](https://github.com/sobird/pcs/compare/v1.7.1...v1.8.0) (2026-12-20)
+
+
+### Features
+
+* add backup prune and polish CLI reliability ([5de599a](https://github.com/sobird/pcs/commit/5de599a1e3e63e440d646ea1b10f0cab779b7982))
+* add global --json output and CLI integration tests ([a0c8b45](https://github.com/sobird/pcs/commit/a0c8b45ed9351388dd68d2be2562eab4277448ab))
+* add incremental backup command ([66a334e](https://github.com/sobird/pcs/commit/66a334e88f9e5bbf0bcf748b48b286ed06564c3a))
+* complete Baidu PCS open API support and CLI commands ([436f3af](https://github.com/sobird/pcs/commit/436f3af4e4252f982eebd00af3886284e6044be5))
+
+
+### Bug Fixes
+
+* correct upload target path and verify existence before delete ([bdd3252](https://github.com/sobird/pcs/commit/bdd3252ed59f9bb311a64979c2cfc685bea6efdd))
+* harden CLI reliability and optimize backup/download ([fac6164](https://github.com/sobird/pcs/commit/fac6164e5aeae1a8a108377914ba723c6130e249))
+* reject --start with --tree and add manifest error context ([a620bb0](https://github.com/sobird/pcs/commit/a620bb05dde9a14da35215f0daebe8af4f266bf9))
+* resolve already-resolved paths in download and refresh option fallback ([9286afa](https://github.com/sobird/pcs/commit/9286afa5ecbadb16bfeab3ae4faa1101993de712))
+* resolve core CLI bugs and improve completion, config and CI ([008348f](https://github.com/sobird/pcs/commit/008348f1a680ae2d1e78ba40cf8d3013b4ac6069))
+
 ## [1.7.1](https://github.com/sobird/pcs-cli/compare/v1.7.0...v1.7.1) (2026-03-04)
 
 
