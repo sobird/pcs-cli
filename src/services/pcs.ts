@@ -320,6 +320,16 @@ export interface PCSSemanticSearchResponse {
   request_id?: number | string;
 }
 
+interface RawUniSearchResponse {
+  errno?: number;
+  errmsg?: string;
+  error_no?: number;
+  error_msg?: string;
+  list?: PCSXpanFile[];
+  data?: Array<{ source?: number; list?: PCSXpanFile[] }>;
+  request_id?: number | string;
+}
+
 interface PCSApiErrorData {
   errno?: number;
   errmsg?: string;
@@ -1027,7 +1037,7 @@ export class PCSClient {
     if (options.sources !== undefined) {
       params.sources = JSON.stringify(options.sources);
     }
-    const data = await this.requestData<PCSSemanticSearchResponse>({
+    const data = await this.requestData<RawUniSearchResponse>({
       method: 'post',
       url: '/xpan/unisearch',
       baseURL: 'https://pan.baidu.com',
@@ -1037,8 +1047,13 @@ export class PCSClient {
         'Content-Type': 'application/json',
       },
     });
-    const result = ensureOk(data);
-    return { ...result, list: result.list ?? [] };
+    const errno = data.errno ?? data.error_no;
+    const errmsg = data.errmsg ?? data.error_msg;
+    if (errno !== undefined && errno !== 0) {
+      throw new PCSApiError(errno, errmsg ?? '');
+    }
+    const list = data.list ?? (data.data ?? []).flatMap((group) => group.list ?? []);
+    return { errno: errno ?? 0, errmsg, list, request_id: data.request_id };
   }
 
   /** 按分类获取文件列表 */

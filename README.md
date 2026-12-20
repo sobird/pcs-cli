@@ -298,6 +298,16 @@ pcs whoami
 pcs completion zsh > "${fpath[1]}/_pcs"
 ```
 
+## E2E 测试
+
+需要先通过 `pcs init` 配置有效授权，然后运行：
+
+```sh
+bun run e2e
+```
+
+脚本会在应用目录下创建临时目录（`/pcs-e2e-<timestamp>`），覆盖用户信息、容量、列表分页/递归、上传（单步 + 多分片）、搜索、元信息、复制/移动/重命名、分类/媒体/语义搜索、dlink 下载、批量删除与 shell 补全，结束后自动清理临时目录和本地文件。设置 `PCS_E2E_KEEP=1` 可保留测试产物。
+
 [npm]: https://img.shields.io/npm/v/@sobird/pcs.svg
 [npm-url]: https://www.npmjs.com/package/@sobird/pcs
 [build-status]: https://img.shields.io/github/actions/workflow/status/sobird/pcs-cli/ci.yml?label=CI&logo=github

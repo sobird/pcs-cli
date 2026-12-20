@@ -34,6 +34,7 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "dev": "bun bin/dev.ts",
+    "e2e": "bun scripts/e2e.ts",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint",
