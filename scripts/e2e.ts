@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
-const binPath = join(projectRoot, 'bin/dev.ts');
+const binPath = join(projectRoot, 'src/cli.ts');
 const configPath = join(homedir(), '.pcs/config.json');
 
 interface FileItem {

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { version } from '../package.json';
 
-const binPath = fileURLToPath(new URL('../bin/dev.ts', import.meta.url));
+const binPath = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 
 function runCli(args: string[], env: Record<string, string | undefined> = {}) {
   const result = spawnSync(process.execPath, [binPath, ...args], {

@@ -33,7 +33,7 @@
   },
   "scripts": {
     "build": "bun scripts/build.ts",
-    "dev": "bun bin/dev.ts",
+    "dev": "bun src/cli.ts",
     "e2e": "bun scripts/e2e.ts",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
@@ -72,16 +72,5 @@
   "engines": {
     "node": ">=20"
   },
-  "packageManager": "bun@1.4.5",
-  "licenses": [
-    {
-      "type": "MIT",
-      "url": "https://github.com/sobird/pcs/blob/master/LICENSE"
-    }
-  ],
-  "readmeFilename": "README.md",
-  "trustedDependencies": [
-    "esbuild",
-    "unrs-resolver"
-  ]
+  "packageManager": "bun@1.5.0"
 }

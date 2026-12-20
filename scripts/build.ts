@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 rmSync('dist', { recursive: true, force: true });
 
 const result = await Bun.build({
-  entrypoints: ['bin/cli.ts'],
+  entrypoints: ['src/cli.ts'],
   outdir: 'dist',
   target: 'node',
   format: 'esm',
