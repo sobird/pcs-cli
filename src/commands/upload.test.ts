@@ -139,6 +139,23 @@ describe('uploadLocalFile', () => {
     ]);
   });
 
+  it('absolute local path uploads with basename under the remote directory', async () => {
+    const absolutePath = join(dir, 'archive.tgz');
+    writeFileSync(absolutePath, 'hello');
+    const { pcs, calls } = createPcs();
+
+    await uploadLocalFile(pcs, absolutePath, '/', { sliceSize: 10 });
+
+    expect(calls.upload).toEqual([
+      {
+        localPath: absolutePath,
+        path: '/archive.tgz',
+        ondup: 'overwrite',
+        type: undefined,
+      },
+    ]);
+  });
+
   it('large file uses precreate, uploads only missing slices and creates with cloud md5s', async () => {
     writeFileSync('big.bin', '1234567890');
     const { pcs, calls } = createPcs({ block_list: [1] });

@@ -10,6 +10,7 @@ import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios';
 import { createProgress } from '../../utils/progress';
 import { PCSApiError, type RetryOptions, withRetry } from '../../utils/retry';
 import {
+  axiosErrorCode,
   ensureOk,
   isSliceUploadResponse,
   isUploadResponse,
@@ -163,6 +164,26 @@ export class PCSClient {
       throw new Error(`errno ${item.errno}`);
     }
     return item;
+  }
+
+  /** 判断文件或目录是否存在（meta 仅支持文件，目录返回 31301 也视为存在） */
+  public async exists(path: string): Promise<boolean> {
+    try {
+      await this.fileMeta(path);
+      return true;
+    } catch (error) {
+      if (error instanceof PCSApiError && error.errno === -9) {
+        return false;
+      }
+      const code = axiosErrorCode(error);
+      if (code === 31066) {
+        return false;
+      }
+      if (code === 31301) {
+        return true;
+      }
+      throw error;
+    }
   }
 
   /** 按 fsid 批量查询文件元信息（可获取下载直链 dlink） */

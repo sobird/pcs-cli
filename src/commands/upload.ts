@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 
 import chalk from 'chalk';
 import { Command } from 'commander';
@@ -63,7 +63,7 @@ export async function uploadLocalFile(
   options: UploadLocalOptions = {},
 ): Promise<void> {
   const fileStat = statSync(file);
-  const target = join(remote, file);
+  const target = join(remote, isAbsolute(file) ? basename(file) : file);
   const ondup = options.ondup ?? 'overwrite';
   const sliceSize = options.sliceSize ?? UPLOAD_SLICE_SIZE;
 
@@ -112,7 +112,7 @@ export async function uploadLocalFile(
 export const uploadCommand = new Command('upload')
   .description('upload local file')
   .argument('[pattern]', 'glob pattern', '*')
-  .argument('[remote]', 'remote path', sep)
+  .argument('[remote]', 'remote path', '/')
   .option('-t --token [token]', 'access token')
   .option('--ondup <strategy>', 'duplicate strategy: fail, newcopy, overwrite', 'overwrite')
   .option('--force-slice', 'force three-step slice upload for small files')

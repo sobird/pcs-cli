@@ -580,6 +580,51 @@ describe('PCSClient xpan file APIs', () => {
     expect(result.list).toHaveLength(1);
   });
 
+  it('exists returns true when fileMeta succeeds', async () => {
+    const client = new TestPCSClient('myapp', 'token');
+    mockAdapter(client, () => ({ errno: 0, list: [{ fs_id: 1 }] }));
+
+    await expect(client.exists('/a.txt')).resolves.toBe(true);
+  });
+
+  it('exists returns false for HTTP 404 error_code 31066', async () => {
+    const client = new TestPCSClient('myapp', 'token');
+    client.setAdapter(() =>
+      Promise.reject(
+        Object.assign(new Error('Request failed'), {
+          isAxiosError: true,
+          response: { status: 404, data: { error_code: 31066, error_msg: 'file does not exist' } },
+        }),
+      ),
+    );
+
+    await expect(client.exists('/missing.txt')).resolves.toBe(false);
+  });
+
+  it('exists returns true for directory error_code 31301', async () => {
+    const client = new TestPCSClient('myapp', 'token');
+    client.setAdapter(() =>
+      Promise.reject(
+        Object.assign(new Error('Request failed'), {
+          isAxiosError: true,
+          response: { status: 400, data: { error_code: 31301, error_msg: 'not stream file' } },
+        }),
+      ),
+    );
+
+    await expect(client.exists('/folder')).resolves.toBe(true);
+  });
+
+  it('exists returns false for errno -9 and rethrows other errnos', async () => {
+    const client = new TestPCSClient('myapp', 'token');
+    mockAdapter(client, () => ({ errno: -9, errmsg: 'path not exist' }));
+    await expect(client.exists('/missing.txt')).resolves.toBe(false);
+
+    const denied = new TestPCSClient('myapp', 'token');
+    mockAdapter(denied, () => ({ errno: 20020, errmsg: 'outside app root' }));
+    await expect(denied.exists('/other.txt')).rejects.toThrow('errno 20020');
+  });
+
   it('quota calls /api/quota and maps total/used', async () => {
     const client = new TestPCSClient('myapp', 'token');
     const requests = mockAdapter(client, () => ({

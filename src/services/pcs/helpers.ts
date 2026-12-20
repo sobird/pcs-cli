@@ -1,5 +1,18 @@
+import { isAxiosError } from 'axios';
+
 import { PCSApiError } from '../../utils/retry';
 import type { OndupStrategy, PCSSliceUploadResponse, PCSUploadResponse } from './types';
+
+export function axiosErrorCode(error: unknown): number {
+  if (!isAxiosError(error)) {
+    return 0;
+  }
+  const data: unknown = error.response?.data;
+  if (typeof data === 'object' && data !== null && 'error_code' in data) {
+    return Number(data.error_code);
+  }
+  return 0;
+}
 
 export const ONDUP_STRATEGIES: readonly OndupStrategy[] = ['fail', 'newcopy', 'overwrite', 'skip'];
 

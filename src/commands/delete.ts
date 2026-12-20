@@ -11,6 +11,17 @@ export const deleteCommand = new Command('delete')
   .option('-t --token <token>', 'access token')
   .action(async (remotes, options, command) => {
     const { pcs } = command;
+    const missing: string[] = [];
+    for (const remote of remotes) {
+      // oxlint-disable-next-line no-await-in-loop
+      if (!(await pcs.exists(remote))) {
+        missing.push(remote);
+      }
+    }
+    if (missing.length > 0) {
+      throw new Error(`Path does not exist: ${missing.join(', ')}`);
+    }
+
     if (remotes.some((remote) => pcs.resolve(remote) === pcs.resolve('/'))) {
       console.log(
         chalk.redBright('You are about to delete the root directory of the application, which will lose all data'),
