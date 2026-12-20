@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import { Command } from 'commander';
 
+import { version } from '../package.json';
 import {
   initCommand,
   deleteCommand,
@@ -13,7 +14,6 @@ import {
   uploadCommand,
   completionCommand,
 } from './command';
-import { version } from '../package.json';
 import { PCSClient } from './services/pcs';
 import { link } from './utils';
 import { readConfig } from './utils/config';
@@ -28,7 +28,9 @@ declare module 'commander' {
 
 const program = new Command('pcs')
 
-  .description(`${chalk.bold('Baidu Personal Cloud Storage Scaffold')}.\n\nYou can get app key by visit ${chalk.blue.underline(link(CREATE_APP_URL, CREATE_APP_URL))}.\nIf you have already created an app, you can visit ${chalk.blue.underline(link(APP_LIST_URL, APP_LIST_URL))} and get it in your app's info.`)
+  .description(
+    `${chalk.bold('Baidu Personal Cloud Storage Scaffold')}.\n\nYou can get app key by visit ${chalk.blue.underline(link(CREATE_APP_URL, CREATE_APP_URL))}.\nIf you have already created an app, you can visit ${chalk.blue.underline(link(APP_LIST_URL, APP_LIST_URL))} and get it in your app's info.`,
+  )
   .version(version)
   .hook('preAction', async (thisCommand, actionCommand) => {
     const actionCommandName = actionCommand.name();
@@ -41,12 +43,13 @@ const program = new Command('pcs')
       if (actionCommandName === 'refresh') {
         actionCommand.setOptionValue('key', actionCommand.getOptionValue('key') ?? config.key);
         actionCommand.setOptionValue('secret', actionCommand.getOptionValue('secret') ?? config.secret);
-        actionCommand.setOptionValue('refreshToken', actionCommand.getOptionValue('refreshToken') ?? config.refresh_token);
+        actionCommand.setOptionValue(
+          'refreshToken',
+          actionCommand.getOptionValue('refreshToken') ?? config.refresh_token,
+        );
       } else {
         actionCommand.pcs = new PCSClient(
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
           (actionCommand.getOptionValue('name') as string | undefined) ?? config.name,
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
           (actionCommand.getOptionValue('token') as string | undefined) ?? config.access_token,
         );
       }

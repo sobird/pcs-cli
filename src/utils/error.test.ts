@@ -1,6 +1,5 @@
-import {
-  afterEach, beforeEach, describe, expect, it, mock, spyOn,
-} from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+
 import { CommanderError } from 'commander';
 
 import { handleError } from './error';
@@ -33,7 +32,9 @@ describe('handleError', () => {
   it('prints oauth error and description and sets exitCode 1', () => {
     handleError(axiosErrorWithData({ error: 'invalid_grant', error_description: 'refresh token invalid' }));
 
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('OAuth error invalid_grant : refresh token invalid'));
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('OAuth error invalid_grant : refresh token invalid'),
+    );
     expect(process.exitCode).toBe(1);
   });
 
@@ -52,7 +53,7 @@ describe('handleError', () => {
   });
 
   it('does not reprint commander errors that commander already printed', () => {
-    handleError(new CommanderError(1, 'commander.unknownOption', 'error: unknown option \'--foo\''));
+    handleError(new CommanderError(1, 'commander.unknownOption', "error: unknown option '--foo'"));
 
     expect(console.error).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);

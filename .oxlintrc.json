@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "node"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "env": {
+    "node": true,
+    "es2024": true
+  },
+  "options": {
+    "respectEslintDisableDirectives": false
+  },
+  "ignorePatterns": ["dist/**"],
+  "rules": {
+    "no-console": "off",
+    "no-await-in-loop": "off",
+    "import/no-named-as-default-member": "off"
+  }
+}

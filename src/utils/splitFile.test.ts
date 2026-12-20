@@ -1,14 +1,28 @@
-import {
-  mkdtempSync, writeFileSync, readFileSync, rmSync, statSync,
-} from 'node:fs';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 
-import {
-  afterAll, beforeAll, describe, expect, test,
-} from 'bun:test';
-
 import { splitFile } from './splitFile';
+
+/**
+ * 验证分片文件
+ */
+function verifyParts(originalPath: string, parts: string[], chunkSize: number): void {
+  const originalContent = readFileSync(originalPath);
+  let offset = 0;
+
+  parts.forEach((partPath, index) => {
+    const partContent = readFileSync(partPath);
+    const expectedSize = index === parts.length - 1 ? originalContent.length - offset : chunkSize;
+
+    expect(partContent.length).toBe(expectedSize);
+    expect(partContent.equals(originalContent.subarray(offset, offset + chunkSize))).toBe(true);
+    offset += partContent.length;
+  });
+
+  expect(offset).toBe(originalContent.length);
+}
 
 describe('splitFile', () => {
   let testDir: string;
@@ -31,27 +45,6 @@ describe('splitFile', () => {
     const filePath = join(testDir, name);
     writeFileSync(filePath, content);
     return filePath;
-  }
-
-  /**
-   * 验证分片文件
-   */
-  function verifyParts(originalPath: string, parts: string[], chunkSize: number): void {
-    const originalContent = readFileSync(originalPath);
-    let offset = 0;
-
-    parts.forEach((partPath, index) => {
-      const partContent = readFileSync(partPath);
-      const expectedSize = index === parts.length - 1
-        ? originalContent.length - offset
-        : chunkSize;
-
-      expect(partContent.length).toBe(expectedSize);
-      expect(partContent.equals(originalContent.subarray(offset, offset + chunkSize))).toBe(true);
-      offset += partContent.length;
-    });
-
-    expect(offset).toBe(originalContent.length);
   }
 
   describe('正常场景', () => {
@@ -100,9 +93,7 @@ describe('splitFile', () => {
 
     test('处理二进制文件', async () => {
       // 生成随机二进制数据
-      const content = Buffer.from(
-        Array.from({ length: 500 }, () => Math.floor(Math.random() * 256)),
-      );
+      const content = Buffer.from(Array.from({ length: 500 }, () => Math.floor(Math.random() * 256)));
       const filePath = createTestFile(content, 'binary.dat');
       const chunkSize = 100;
 
@@ -161,9 +152,7 @@ describe('splitFile', () => {
 
   describe('错误处理', () => {
     test('文件不存在', async () => {
-      await expect(
-        splitFile('/non/existent/file.txt', 1024, testDir),
-      ).rejects.toThrow();
+      await expect(splitFile('/non/existent/file.txt', 1024, testDir)).rejects.toThrow();
     });
 
     test('chunkSize为0', async () => {
@@ -173,35 +162,25 @@ describe('splitFile', () => {
 
     test('chunkSize为负数', async () => {
       const filePath = createTestFile(Buffer.alloc(100));
-      await expect(
-        splitFile(filePath, -100, testDir),
-      ).rejects.toThrow('chunkSize must be a positive integer');
+      await expect(splitFile(filePath, -100, testDir)).rejects.toThrow('chunkSize must be a positive integer');
     });
 
     test('chunkSize为小数', async () => {
       const filePath = createTestFile(Buffer.alloc(100));
-      await expect(
-        splitFile(filePath, 100.5, testDir),
-      ).rejects.toThrow('chunkSize must be a positive integer');
+      await expect(splitFile(filePath, 100.5, testDir)).rejects.toThrow('chunkSize must be a positive integer');
     });
 
     test('path参数为空字符串', async () => {
-      await expect(
-        splitFile('', 1024, testDir),
-      ).rejects.toThrow('path must be a non-empty string');
+      await expect(splitFile('', 1024, testDir)).rejects.toThrow('path must be a non-empty string');
     });
 
     test('outputDir参数为空字符串', async () => {
       const filePath = createTestFile(Buffer.alloc(100));
-      await expect(
-        splitFile(filePath, 1024, ''),
-      ).rejects.toThrow('outputDir must be a non-empty string');
+      await expect(splitFile(filePath, 1024, '')).rejects.toThrow('outputDir must be a non-empty string');
     });
 
     test('path为目录而非文件', async () => {
-      await expect(
-        splitFile(testDir, 1024, testDir),
-      ).rejects.toThrow(); // stat 会失败
+      await expect(splitFile(testDir, 1024, testDir)).rejects.toThrow(); // stat 会失败
     });
   });
 
@@ -232,12 +211,10 @@ describe('splitFile', () => {
         { name: 'concurrent3.bin', content: Buffer.alloc(900, 'Z') },
       ];
 
-      const filePaths = files.map(f => createTestFile(f.content, f.name));
+      const filePaths = files.map((f) => createTestFile(f.content, f.name));
       const chunkSize = 200;
 
-      const results = await Promise.all(
-        filePaths.map(async path => splitFile(path, chunkSize, testDir)),
-      );
+      const results = await Promise.all(filePaths.map(async (path) => splitFile(path, chunkSize, testDir)));
 
       results.forEach((parts, index) => {
         verifyParts(filePaths[index], parts, chunkSize);

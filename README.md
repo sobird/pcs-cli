@@ -13,6 +13,7 @@ npm i -g @sobird/pcs
 ```
 
 ## 使用
+
 在终端执行下面命令：
 
 ```bash
@@ -20,6 +21,7 @@ pcs [command] [options]
 ```
 
 ### 可用命令
+
 ```bash
 Commands:
   init [options]                          initialize baidu pcs
@@ -36,6 +38,7 @@ Commands:
 ```
 
 ### init
+
 在初始化之前，需要提供百度PCS应用的name，key，secret。如果没有请访问 [创建应用](https://pan.baidu.com/union/console/createapp) 进行创建，如果已有应用请访问 [应用列表](https://pan.baidu.com/union/console/applist) 查看应用信息。
 
 ```sh
@@ -47,9 +50,11 @@ Your access token has not expired (expiration date: 2023-12-10 22:49:14).
 ? Do you want to continue initializing? › (y/N)
 # 选择yes将会重新生成token，否则取消操作
 ```
+
 初始化完成后，将在本地生成一个有效期30天的token，存放路径为`~/.pcs`（权限为 0600）。
 
 ### refresh
+
 `access_token` 有效期30天，过期后支持刷新，刷新后的 `access_token` 有效期仍为 30 天，刷新 `access_token` 请按需刷新，不需要不停的刷新。
 
 刷新请求，如果API返回失败，旧的 `refresh_token` 会失效，此时需要重新发起授权请求，获取新的 `access_token`、`refresh_token`，而不是使用旧的 `refresh_token` 循环再发起刷新请求。
@@ -62,6 +67,7 @@ Successfully refreshed token
 ```
 
 ### quota
+
 该命令用来查看pcs配额状态
 
 ```sh
@@ -70,6 +76,7 @@ pcs quota
 ```
 
 ### meta
+
 用于获取用户指定文件的meta信息，meta信息包括文件名字、文件创建时间、文件的下载地址等。
 
 ```sh
@@ -113,6 +120,7 @@ pcs meta
 ```
 
 ### list
+
 获取指定目录下的文件列表。
 
 ```sh
@@ -126,6 +134,7 @@ pcs list
 ```
 
 ### upload
+
 上传文件
 
 ```sh
@@ -134,6 +143,7 @@ pcs upload
 ```
 
 ### download
+
 下载文件
 
 ```sh
@@ -142,6 +152,7 @@ pcs download
 ```
 
 ### delete
+
 删除远程文件
 
 ```sh
@@ -149,6 +160,7 @@ pcs rm
 ```
 
 ### fetch
+
 离线下载(貌似不支持)
 
 ```sh
@@ -156,6 +168,7 @@ pcs fetch <url> [remote]
 ```
 
 ### completion
+
 生成 zsh 补全脚本（输出到标准输出）：
 
 ```sh

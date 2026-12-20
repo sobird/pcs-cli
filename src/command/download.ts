@@ -14,13 +14,11 @@ export async function downloadPath(pcs: DownloadablePCS, remote: string, local: 
 
   for (const file of list) {
     if (file.isdir === 1) {
-      // eslint-disable-next-line no-await-in-loop
       await downloadPath(pcs, pcs.normalize(file.path), local);
     } else {
       const localFilename = join(local, pcs.normalize(file.path));
 
       console.log(`${chalk.blueBright('==>')} Downloading ${chalk.green(localFilename)}`);
-      // eslint-disable-next-line no-await-in-loop
       await pcs.download(file.path, localFilename);
     }
   }

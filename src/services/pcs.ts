@@ -7,12 +7,11 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
 import { dirname, join, relative } from 'node:path';
+import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import axios, { type AxiosInstance } from 'axios';
 import Progress from 'progress';
-
-import type { Readable } from 'node:stream';
 
 export interface PCSNode {
   app_id: number;
@@ -118,7 +117,10 @@ export class PCSClient {
 
   protected axios: AxiosInstance;
 
-  constructor(public readonly name: string, public readonly token: string) {
+  constructor(
+    public readonly name: string,
+    public readonly token: string,
+  ) {
     this.axios = axios.create({
       timeout: 10000,
       baseURL: 'https://pcs.baidu.com/rest/2.0',
@@ -249,14 +251,15 @@ export class PCSClient {
     });
 
     const totalLength = Number(headers['content-length']);
-    const progressBar = Number.isFinite(totalLength) && totalLength > 0
-      ? new Progress(' downloading [:bar] :rate/bps :percent :etas', {
-          complete: '=',
-          incomplete: ' ',
-          width: 40,
-          total: totalLength,
-        })
-      : undefined;
+    const progressBar =
+      Number.isFinite(totalLength) && totalLength > 0
+        ? new Progress(' downloading [:bar] :rate/bps :percent :etas', {
+            complete: '=',
+            incomplete: ' ',
+            width: 40,
+            total: totalLength,
+          })
+        : undefined;
 
     const writer = fs.createWriteStream(local);
     const finished = pipeline(data, writer);
@@ -305,36 +308,39 @@ export class PCSClient {
         settled = true;
         fn();
       };
-      const req = https.request({
-        hostname: 'pcs.baidu.com',
-        method: 'POST',
-        path: uploadPath,
-      }, (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => {
-          chunks.push(chunk);
-        });
-        res.on('end', () => {
-          try {
-            const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-            if (!isUploadResponse(body)) {
-              throw new Error('Unexpected upload response');
-            }
-            settle(() => {
-              resolve(body);
-            });
-          } catch (err) {
-            settle(() => {
-              reject(err instanceof Error ? err : new Error(String(err)));
-            });
-          }
-        });
-        res.on('error', (err) => {
-          settle(() => {
-            reject(err);
+      const req = https.request(
+        {
+          hostname: 'pcs.baidu.com',
+          method: 'POST',
+          path: uploadPath,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => {
+            chunks.push(chunk);
           });
-        });
-      });
+          res.on('end', () => {
+            try {
+              const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              if (!isUploadResponse(body)) {
+                throw new Error('Unexpected upload response');
+              }
+              settle(() => {
+                resolve(body);
+              });
+            } catch (err) {
+              settle(() => {
+                reject(err instanceof Error ? err : new Error(String(err)));
+              });
+            }
+          });
+          res.on('error', (err) => {
+            settle(() => {
+              reject(err);
+            });
+          });
+        },
+      );
 
       req.on('error', (err) => {
         settle(() => {

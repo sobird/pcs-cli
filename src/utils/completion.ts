@@ -1,29 +1,21 @@
 import type { CommandUnknownOpts } from 'commander';
 
 function escapeDoubleQuoted(text: string): string {
-  return text
-    .replace(/\\/gu, '\\\\')
-    .replace(/"/gu, '\\"')
-    .replace(/\[/gu, '\\[')
-    .replace(/\]/gu, '\\]');
+  return text.replace(/\\/gu, '\\\\').replace(/"/gu, '\\"').replace(/\[/gu, '\\[').replace(/\]/gu, '\\]');
 }
 
 function escapeSingleQuoted(text: string): string {
-  return text
-    .replace(/\\/gu, '\\\\')
-    .replace(/'/gu, '\'\\\'')
-    .replace(/\[/gu, '\\[')
-    .replace(/\]/gu, '\\]');
+  return text.replace(/\\/gu, '\\\\').replace(/'/gu, "'\\'").replace(/\[/gu, '\\[').replace(/\]/gu, '\\]');
 }
 
 function generateZshArgs(cmd: CommandUnknownOpts): string {
   return cmd.options
     .map((opt) => {
       const flags = opt.flags.split(/[ ,|]+/u).filter(Boolean);
-      const longName = flags.find(f => f.startsWith('--'));
-      const short = flags.find(f => f.startsWith('-') && !f.startsWith('--'));
+      const longName = flags.find((f) => f.startsWith('--'));
+      const short = flags.find((f) => f.startsWith('-') && !f.startsWith('--'));
       const name = longName ?? flags[0];
-      const argMatch = (/([<[])([^>\]]+)[>\]]/u).exec(opt.flags);
+      const argMatch = /([<[])([^>\]]+)[>\]]/u.exec(opt.flags);
       let argSpec = '';
       if (argMatch !== null) {
         argSpec = argMatch[1] === '<' ? `:${argMatch[2]}:` : `::${argMatch[2]}::`;
@@ -56,7 +48,7 @@ function buildArgumentsBlock(args: string, subcmdList?: string, subcommandsBlock
     return `_arguments -C \\\n    ${args}`;
   }
 
-  const lines = [args, subcmdList, '"*::arg:->args"'].filter(line => line !== '');
+  const lines = [args, subcmdList, '"*::arg:->args"'].filter((line) => line !== '');
   return `_arguments -C \\\n    ${lines.join(' \\\n    ')}${subcommandsBlock ?? ''}`;
 }
 
@@ -76,7 +68,7 @@ function generateZshSubcommands(program: CommandUnknownOpts, prefix: string): st
   case $state in
     (args)
       case $line[1] in
-        ${subCommands.map(sub => `(${sub.name()}) ${funcName}_${sub.name().replace(/-/gu, '_')} ;;`).join('\n        ')}
+        ${subCommands.map((sub) => `(${sub.name()}) ${funcName}_${sub.name().replace(/-/gu, '_')} ;;`).join('\n        ')}
       esac
       ;;
   esac`;
@@ -99,16 +91,17 @@ ${funcName}() {
 export function generateZshCompletion(program: CommandUnknownOpts): string {
   const rootCmd = program.name();
   const rootArgs = generateZshArgs(program);
-  const caseBlock = program.commands.length > 0
-    ? `
+  const caseBlock =
+    program.commands.length > 0
+      ? `
   case $state in
     (args)
       case $line[1] in
-        ${program.commands.map(cmd => `(${cmd.name()}) _${rootCmd}_${cmd.name().replace(/-/gu, '_')} ;;`).join('\n        ')}
+        ${program.commands.map((cmd) => `(${cmd.name()}) _${rootCmd}_${cmd.name().replace(/-/gu, '_')} ;;`).join('\n        ')}
       esac
       ;;
   esac`
-    : '';
+      : '';
 
   return `#compdef ${rootCmd}
 

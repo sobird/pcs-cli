@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import { describe, expect, it } from 'bun:test';
 
 import { downloadPath, type DownloadablePCS } from './download';
@@ -10,9 +9,7 @@ describe('downloadPath', () => {
         { path: '/apps/myapp/sub', isdir: 1 },
         { path: '/apps/myapp/a.txt', isdir: 0 },
       ],
-      '/sub': [
-        { path: '/apps/myapp/sub/b.txt', isdir: 0 },
-      ],
+      '/sub': [{ path: '/apps/myapp/sub/b.txt', isdir: 0 }],
     };
     const downloads: { path: string; local: string }[] = [];
     const pcs: DownloadablePCS = {
@@ -30,7 +27,7 @@ describe('downloadPath', () => {
 
     await downloadPath(pcs, '/', '.');
 
-    expect(downloads.sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+    expect(downloads.toSorted((a, b) => a.path.localeCompare(b.path))).toEqual([
       { path: '/apps/myapp/a.txt', local: 'a.txt' },
       { path: '/apps/myapp/sub/b.txt', local: 'sub/b.txt' },
     ]);

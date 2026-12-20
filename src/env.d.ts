@@ -23,7 +23,7 @@ declare module 'cliui' {
     text: string;
     span?: boolean;
   }
-  declare class UI {
+  class UI {
     public width: number;
     public wrap: boolean;
     public rows: ColumnArray[];
@@ -34,6 +34,6 @@ declare module 'cliui' {
     public toString(): string;
     public rowToString(row: ColumnArray, lines: Line[]): Line[];
   }
-  declare function ui(opts: UIOptions): UI;
+  function ui(opts: UIOptions): UI;
   export default ui;
 }

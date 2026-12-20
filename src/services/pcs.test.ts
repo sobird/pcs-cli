@@ -1,17 +1,10 @@
-/* eslint-disable @typescript-eslint/require-await */
-import {
-  existsSync, mkdtempSync, readFileSync, rmSync,
-} from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import axios, {
-  type AxiosAdapter, type InternalAxiosRequestConfig,
-} from 'axios';
-import {
-  afterEach, beforeEach, describe, expect, it, mock, spyOn,
-} from 'bun:test';
+import axios, { type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios';
 
 import { PCSClient } from './pcs';
 
@@ -67,7 +60,6 @@ describe('PCSClient endpoints', () => {
     const requests = mockAdapter(client, () => ({}));
     const bareGet = spyOn(axios, 'get').mockRejectedValue(new Error('bare axios must not be used'));
 
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
     await client.fetch('https://example.com/a.zip', '/save');
 
     expect(bareGet).not.toHaveBeenCalled();
@@ -126,12 +118,16 @@ describe('PCSClient.download', () => {
 
   it('rejects and removes the partial file when the response stream errors', async () => {
     const client = new TestPCSClient('myapp', 'token');
-    mockAdapter(client, () => new Readable({
-      read() {
-        this.push(Buffer.from('abc'));
-        this.destroy(new Error('stream broken'));
-      },
-    }));
+    mockAdapter(
+      client,
+      () =>
+        new Readable({
+          read() {
+            this.push(Buffer.from('abc'));
+            this.destroy(new Error('stream broken'));
+          },
+        }),
+    );
     const local = join(dir, 'broken.bin');
 
     await expect(client.download('/a.bin', local)).rejects.toThrow('stream broken');

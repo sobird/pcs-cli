@@ -14,24 +14,26 @@ export const listCommand = new Command('list')
     const { list } = await pcs.list(path);
 
     list.map((item) => {
-      const {
-        server_mtime, size, server_filename, isdir,
-      } = item;
+      const { server_mtime, size, server_filename, isdir } = item;
       const filename = isdir === 1 ? chalk.blueBright(server_filename) : server_filename;
 
-      ui.div({
-        text: chalk.gray(dayjs.unix(server_mtime).format('YYYY/MM/DD HH:mm:ss')),
-        width: 22,
-        padding: [0, 0, 0, 0],
-      }, {
-        text: bytes(size) ?? '',
-        width: 15,
-        align: 'right',
-        padding: [0, 2, 0, 0],
-      }, {
-        text: filename,
-        padding: [0, 0, 0, 0],
-      });
+      ui.div(
+        {
+          text: chalk.gray(dayjs.unix(server_mtime).format('YYYY/MM/DD HH:mm:ss')),
+          width: 22,
+          padding: [0, 0, 0, 0],
+        },
+        {
+          text: bytes(size) ?? '',
+          width: 15,
+          align: 'right',
+          padding: [0, 2, 0, 0],
+        },
+        {
+          text: filename,
+          padding: [0, 0, 0, 0],
+        },
+      );
 
       return item;
     });

@@ -10,7 +10,6 @@ export async function readJSON<T = unknown>(filePath: string): Promise<T> {
     const content = await fs.readFile(filePath, 'utf8');
 
     // JSON.parse 返回 any，这里将其断言为 T
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
     return JSON.parse(content) as T;
   } catch (error) {
     // 处理文件不存在的情况 (Node.js 原生错误通常带有 code)

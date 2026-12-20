@@ -1,17 +1,10 @@
-/* eslint-disable @typescript-eslint/require-await */
-import {
-  existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync,
-} from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import {
-  afterEach, beforeEach, describe, expect, it,
-} from 'bun:test';
-
-import { uploadLocalFile, type UploadablePCS } from './upload';
-
 import type { PCSUploadResponse } from '../services/pcs';
+import { uploadLocalFile, type UploadablePCS } from './upload';
 
 interface UploadCall {
   localPath: string;
@@ -31,7 +24,10 @@ function createPcs() {
   const pcs: UploadablePCS = {
     async upload(localPath, path, ondup, type) {
       uploadCalls.push({
-        localPath, path, ondup, type,
+        localPath,
+        path,
+        ondup,
+        type,
       });
       const response: PCSUploadResponse = {
         ctime: 0,
@@ -76,20 +72,22 @@ describe('uploadLocalFile', () => {
     await uploadLocalFile(pcs, 'big.bin', '/remote', 4, tempDir);
 
     expect(uploadCalls).toHaveLength(3);
-    expect(uploadCalls.map(call => [call.path, call.type, call.ondup])).toEqual([
+    expect(uploadCalls.map((call) => [call.path, call.type, call.ondup])).toEqual([
       ['', 'tmpfile', 'overwrite'],
       ['', 'tmpfile', 'overwrite'],
       ['', 'tmpfile', 'overwrite'],
     ]);
-    expect(superCalls).toEqual([{
-      path: '/remote/big.bin',
-      param: {
-        block_list: ['md5-big.bin.1', 'md5-big.bin.2', 'md5-big.bin.3'],
+    expect(superCalls).toEqual([
+      {
+        path: '/remote/big.bin',
+        param: {
+          block_list: ['md5-big.bin.1', 'md5-big.bin.2', 'md5-big.bin.3'],
+        },
       },
-    }]);
+    ]);
 
     // The full original file must NOT be uploaded again after chunked upload.
-    expect(uploadCalls.some(call => call.localPath === 'big.bin')).toBe(false);
+    expect(uploadCalls.some((call) => call.localPath === 'big.bin')).toBe(false);
 
     // Temp chunk files are cleaned up.
     expect(existsSync(tempDir) ? readdirSync(tempDir) : []).toEqual([]);

@@ -59,7 +59,7 @@ export interface OAuthAuthorizationCodeConfig extends OAuthClientConfig {
 }
 
 export class AuthorizationCodeGrant extends BaseOAuthClient {
-  public declare config: OAuthAuthorizationCodeConfig;
+  declare public config: OAuthAuthorizationCodeConfig;
 
   constructor(config: Omit<OAuthAuthorizationCodeConfig, 'response_type' | 'redirect_uri' | 'scope'>) {
     super({
@@ -71,8 +71,7 @@ export class AuthorizationCodeGrant extends BaseOAuthClient {
 
   // 获取授权URL
   public getAuthorizeURL(): string {
-    const { client_secret, ...params } = this.config;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+    const { client_secret: _client_secret, ...params } = this.config;
     const searchParams = new URLSearchParams(params as unknown as Record<string, string>);
 
     return `https://openapi.baidu.com/oauth/2.0/authorize?${searchParams.toString()}`;
@@ -92,9 +91,7 @@ export class AuthorizationCodeGrant extends BaseOAuthClient {
    * @returns
    */
   public async authorize(code: string): Promise<OAuthTokenResponse> {
-    const {
-      client_id, client_secret, redirect_uri, scope,
-    } = this.config;
+    const { client_id, client_secret, redirect_uri, scope } = this.config;
     const { data } = await this.axios.get<OAuthTokenResponse>('https://openapi.baidu.com/oauth/2.0/token', {
       params: {
         grant_type: 'authorization_code',

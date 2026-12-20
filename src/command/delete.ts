@@ -9,13 +9,15 @@ export const deleteCommand = new Command('delete')
   .option('-t --token <token>', 'access token')
   .action(async (remote, options, { pcs }) => {
     if (pcs.resolve(remote) === pcs.resolve('/')) {
-      console.log(chalk.redBright('You are about to delete the root directory of the application, which will lose all data'));
-      const { confirm } = await prompts({
+      console.log(
+        chalk.redBright('You are about to delete the root directory of the application, which will lose all data'),
+      );
+      const { confirm } = (await prompts({
         type: 'confirm',
         name: 'confirm',
         message: 'Are you sure you want to continue?',
         initial: false,
-      }) as { confirm?: boolean };
+      })) as { confirm?: boolean };
 
       if (!confirm) {
         return;

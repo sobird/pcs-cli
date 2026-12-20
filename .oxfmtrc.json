@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "sortPackageJson": {
+    "sortScripts": true
+  },
+  "sortImports": {
+    "newlinesBetween": true
+  },
+  "printWidth": 120,
+  "singleQuote": true,
+  "ignorePatterns": ["bun.lock", "CHANGELOG.md", "dist/**"]
+}

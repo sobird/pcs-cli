@@ -6,7 +6,7 @@ on:
   workflow_call:
 
 permissions:
-  id-token: write  # Required for OIDC
+  id-token: write # Required for OIDC
   contents: read
 
 jobs:
@@ -35,6 +35,9 @@ jobs:
 
       - name: Lint
         run: bun run lint
+
+      - name: Format check
+        run: bun run format:check
 
       - name: Typecheck
         run: bun run typecheck

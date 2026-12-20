@@ -6,6 +6,5 @@ export const fetchCommand = new Command('fetch')
   .argument('[remote]', 'remote path', '.')
   .option('-t --token <token>', 'access token')
   .action(async (source, remote, options, { pcs }) => {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
     await pcs.fetch(source, remote);
   });

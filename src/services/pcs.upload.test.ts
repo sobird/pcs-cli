@@ -1,12 +1,9 @@
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-
-import {
-  afterEach, beforeEach, describe, expect, it, mock,
-} from 'bun:test';
 
 interface Captured {
   path?: string;
@@ -22,7 +19,6 @@ class FakeRequest extends Writable {
     super();
   }
 
-  // eslint-disable-next-line no-underscore-dangle
   public override _write(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void): void {
     this.captured.chunks.push(chunk);
     callback();
@@ -124,14 +120,16 @@ describe('PCSClient.upload', () => {
     );
     req.emit('error', new Error('network down'));
 
-    await expect(Promise.race([
-      outcome,
-      new Promise<string>((resolve) => {
-        setTimeout(() => {
-          resolve('timeout');
-        }, 300);
-      }),
-    ])).resolves.toBe('rejected:network down');
+    await expect(
+      Promise.race([
+        outcome,
+        new Promise<string>((resolve) => {
+          setTimeout(() => {
+            resolve('timeout');
+          }, 300);
+        }),
+      ]),
+    ).resolves.toBe('rejected:network down');
   });
 
   it('does not allow the remote path to inject multipart headers', async () => {

@@ -27,7 +27,7 @@ export interface OAuthImplicitGrantConfig extends OAuthClientConfig {
 }
 
 export class ImplicitGrant extends BaseOAuthClient {
-  public declare config: OAuthImplicitGrantConfig;
+  declare public config: OAuthImplicitGrantConfig;
 
   constructor(config: Omit<OAuthImplicitGrantConfig, 'client_secret' | 'response_type' | 'redirect_uri'>) {
     super({
@@ -38,7 +38,7 @@ export class ImplicitGrant extends BaseOAuthClient {
   }
 
   public getAuthorizeURL(): string {
-    const { client_secret, ...params } = this.config;
+    const { client_secret: _client_secret, ...params } = this.config;
     const searchParams = new URLSearchParams(params);
 
     return `https://openapi.baidu.com/oauth/2.0/authorize?${searchParams.toString()}`;
@@ -75,11 +75,11 @@ export class ImplicitGrant extends BaseOAuthClient {
     const expiresIn = params.get('expires_in');
     const error = params.get('error');
 
-    if (Boolean(error)) {
+    if (error !== null && error !== '') {
       throw new Error(`OAuth error: ${error}`);
     }
 
-    if (!Boolean(accessToken)) {
+    if (accessToken === '') {
       throw new Error('Access token not found');
     }
 
