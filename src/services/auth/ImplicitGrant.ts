@@ -39,10 +39,9 @@ export class ImplicitGrant extends BaseOAuthClient {
 
   public getAuthorizeURL(): string {
     const { client_secret, ...params } = this.config;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-    const searchParams = new URLSearchParams(params as unknown as Record<string, string>);
+    const searchParams = new URLSearchParams(params);
 
-    return `https://openapi.baidu.com/oauth/2.0/authorize?${searchParams}`;
+    return `https://openapi.baidu.com/oauth/2.0/authorize?${searchParams.toString()}`;
   }
 
   public override async authorize(result: string): Promise<OAuthTokenResponse> {

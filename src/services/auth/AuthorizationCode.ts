@@ -75,7 +75,7 @@ export class AuthorizationCodeGrant extends BaseOAuthClient {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
     const searchParams = new URLSearchParams(params as unknown as Record<string, string>);
 
-    return `https://openapi.baidu.com/oauth/2.0/authorize?${searchParams}`;
+    return `https://openapi.baidu.com/oauth/2.0/authorize?${searchParams.toString()}`;
   }
 
   /**

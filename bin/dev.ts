@@ -1,3 +1,3 @@
-#!/usr/bin/env tsx
+#!/usr/bin/env bun
 
 import '../src/index';
