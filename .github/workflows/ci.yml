@@ -9,6 +9,9 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 24]
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -17,13 +20,11 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          node-version-file: .node-version
+          node-version: ${{ matrix.node }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -42,3 +43,9 @@ jobs:
 
       - name: Build
         run: bun run build
+
+      - name: Smoke test dist
+        run: |
+          node dist/cli.js --version
+          node dist/cli.js --help > /dev/null
+          node dist/cli.js completion zsh | head -n 1 | grep -q '#compdef pcs'

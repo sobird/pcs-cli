@@ -11,6 +11,7 @@ export const listCommand = new Command('list')
   .alias('ll')
   .option('-t --token <token>', 'access token')
   .option('--tree', 'recursively list subdirectories')
+  .option('--all', 'fetch all pages automatically')
   .option('--start <number>', 'pagination start', Number, 0)
   .option('-l, --limit <number>', 'max results (1-1000)', Number)
   .option('--order <field>', 'sort field: name, time, size')
@@ -21,6 +22,10 @@ export const listCommand = new Command('list')
     const order = options.order;
     if (order !== undefined && order !== 'name' && order !== 'time' && order !== 'size') {
       throw new Error(`Invalid order: ${order}. Expected one of: name, time, size`);
+    }
+
+    if (options.tree && options.all) {
+      throw new Error('--tree and --all cannot be used together');
     }
 
     if (options.tree) {
@@ -41,13 +46,21 @@ export const listCommand = new Command('list')
       return;
     }
 
-    const { list } = await pcs.list(path, {
-      start: options.start,
-      limit: options.limit,
-      order,
-      desc: options.desc,
-      folder: options.folder,
-    });
+    const { list } =
+      options.all === true
+        ? await pcs.listDirAll(path, {
+            limit: options.limit,
+            order,
+            desc: options.desc,
+            folder: options.folder,
+          })
+        : await pcs.list(path, {
+            start: options.start,
+            limit: options.limit,
+            order,
+            desc: options.desc,
+            folder: options.folder,
+          });
     if (isJsonMode(command)) {
       printJson(list);
       return;

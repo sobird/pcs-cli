@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
 import { dirname, join, relative } from 'node:path';
@@ -22,7 +22,6 @@ import type {
   OAuthUserInfo,
   PCSQuotaResponse,
   QuotaApiResponse,
-  PCSMetaResponse,
   PCSFileMetaResponse,
   PCSFileMetaItem,
   PCSListOptions,
@@ -117,26 +116,14 @@ export class PCSClient {
       },
     });
     const result = ensureOk(data);
-    return { quota: result.total, used: result.used };
-  }
-
-  /**
-   * 查询文件信息
-   *
-   * @param access_token
-   * @param path
-   * @returns
-   */
-  public async meta(path: string): Promise<PCSMetaResponse> {
-    return this.requestData<PCSMetaResponse>({
-      method: 'get',
-      url: '/pcs/file',
-      params: {
-        method: 'meta',
-        access_token: this.token,
-        path: this.resolve(path),
-      },
-    });
+    const response: PCSQuotaResponse = { quota: result.total, used: result.used };
+    if (result.free !== undefined) {
+      response.free = result.free;
+    }
+    if (result.expire !== undefined) {
+      response.expire = result.expire;
+    }
+    return response;
   }
 
   /** 按路径获取文件元信息（仅文件，不含目录） */
@@ -253,6 +240,29 @@ export class PCSClient {
     return { ...result, list: result.list ?? [] };
   }
 
+  /** 自动翻页列出目录全部条目（按 start/limit 累加，上限 maxPages 页） */
+  public async listDirAll(
+    path: string,
+    options: Omit<PCSListOptions, 'start' | 'limit'> & { limit?: number; maxPages?: number } = {},
+  ): Promise<PCSListResponse> {
+    const pageSize = Math.min(Math.max(options.limit ?? 1000, 1), 1000);
+    const maxPages = options.maxPages ?? 50;
+    const all: PCSListResponse['list'] = [];
+    let start = 0;
+
+    for (let page = 0; page < maxPages; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      const result = await this.list(path, { ...options, start, limit: pageSize });
+      all.push(...result.list);
+      if (result.list.length < pageSize) {
+        return { ...result, list: all };
+      }
+      start += pageSize;
+    }
+
+    throw new Error(`list for ${path} exceeded ${maxPages} pages`);
+  }
+
   /** 递归获取指定目录文件列表（单页，使用 cursor 翻页） */
   public async listAll(path: string, options: PCSListAllOptions = {}): Promise<PCSListAllResponse> {
     const params: Record<string, string | number> = {
@@ -361,29 +371,6 @@ export class PCSClient {
   }
 
   /**
-   * 离线下载
-   *
-   * @deprecated
-   *
-   * @param source_url
-   * @param save_path
-   * @returns
-   */
-
-  public async fetch(source_url: string, save_path: string): Promise<unknown> {
-    return this.requestData<unknown>({
-      method: 'get',
-      url: '/pcs/services/cloud_dl',
-      params: {
-        method: 'add_task',
-        access_token: this.token,
-        save_path: this.resolve(save_path),
-        source_url,
-      },
-    });
-  }
-
-  /**
    * 下载指定的文件
    *
    * @param path
@@ -420,12 +407,22 @@ export class PCSClient {
 
     const writer = fs.createWriteStream(local);
     const finished = pipeline(data, writer);
+    const hash = createHash('md5');
     data.on('data', (chunk: Buffer) => {
       progressBar?.advance(chunk.length);
+      hash.update(chunk);
     });
 
     try {
       await finished;
+      const expectedMd5 =
+        typeof item.md5 === 'string' && /^[a-f0-9]{32}$/iu.test(item.md5) ? item.md5.toLowerCase() : '';
+      if (expectedMd5 !== '') {
+        const actualMd5 = hash.digest('hex');
+        if (actualMd5 !== expectedMd5) {
+          throw new Error(`MD5 mismatch for ${path}: expected ${expectedMd5}, got ${actualMd5}`);
+        }
+      }
       progressBar?.stop();
     } catch (error) {
       progressBar?.error();
@@ -646,26 +643,6 @@ export class PCSClient {
       data: new URLSearchParams(body),
     });
     return ensureOk(data);
-  }
-
-  /**
-   * 分片上传
-   *
-   * @param path
-   * @param param
-   * @returns
-   */
-  public async createSuperFile(path: string, param: object): Promise<unknown> {
-    return this.requestData<unknown>({
-      method: 'get',
-      url: '/pcs/file',
-      params: {
-        method: 'createsuperfile',
-        access_token: this.token,
-        path: this.resolve(path),
-        param: JSON.stringify(param),
-      },
-    });
   }
 
   /** 按关键词搜索文件 */

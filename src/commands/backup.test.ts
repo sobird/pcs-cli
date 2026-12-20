@@ -13,10 +13,39 @@ interface UploadCall {
   ondup?: string;
 }
 
-function createFakePcs(options: { failPaths?: Set<string> } = {}) {
+function createFakePcs(
+  options: {
+    failPaths?: Set<string>;
+    remoteFiles?: Array<{ path: string; isdir: 0 | 1 }>;
+    remoteExists?: boolean;
+  } = {},
+) {
   const uploadCalls: UploadCall[] = [];
-  const pcs: UploadablePCS & { name: string } = {
+  const deletedPaths: string[] = [];
+  const pcs: UploadablePCS & {
+    name: string;
+    exists: (path: string) => Promise<boolean>;
+    resolve: (path: string) => string;
+    listTree: (path: string) => Promise<Array<{ path: string; isdir: 0 | 1 }>>;
+    deleteMany: (paths: string[]) => Promise<unknown>;
+  } = {
     name: 'testapp',
+    async exists() {
+      return options.remoteExists ?? true;
+    },
+    resolve(path) {
+      if (path.startsWith('/apps/testapp')) {
+        return path;
+      }
+      return `/apps/testapp${path.startsWith('/') ? '' : '/'}${path}`;
+    },
+    async listTree() {
+      return options.remoteFiles ?? [];
+    },
+    async deleteMany(paths) {
+      deletedPaths.push(...paths);
+      return { errno: 0 };
+    },
     async upload(localPath, path, ondup) {
       if (options.failPaths?.has(path) === true) {
         throw new Error(`upload failed: ${path}`);
@@ -34,7 +63,7 @@ function createFakePcs(options: { failPaths?: Set<string> } = {}) {
       throw new Error('unexpected createFile');
     },
   };
-  return { pcs, uploadCalls };
+  return { pcs, uploadCalls, deletedPaths };
 }
 
 const fastRetry = { attempts: 1, baseDelayMs: 0 };
@@ -178,6 +207,56 @@ describe('runBackup', () => {
     expect(summary.files.map((file) => file.status)).toEqual(['planned', 'planned']);
     expect(uploadCalls).toHaveLength(0);
     expect(existsSync(manifestPath)).toBe(false);
+  });
+
+  it('prune deletes remote files that no longer exist locally', async () => {
+    const { pcs, deletedPaths } = createFakePcs({
+      remoteFiles: [
+        { path: '/apps/testapp/backup/a.txt', isdir: 0 },
+        { path: '/apps/testapp/backup/sub', isdir: 1 },
+        { path: '/apps/testapp/backup/sub/b.txt', isdir: 0 },
+        { path: '/apps/testapp/backup/old.txt', isdir: 0 },
+        { path: '/apps/testapp/backup/sub/old2.txt', isdir: 0 },
+      ],
+    });
+
+    const summary = await runBackup(pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      prune: true,
+      manifestPath,
+      retry: fastRetry,
+    });
+
+    expect(summary.pruned).toBe(2);
+    expect(summary.prunedPaths).toEqual(['old.txt', 'sub/old2.txt']);
+    expect(deletedPaths).toEqual(['/apps/testapp/backup/old.txt', '/apps/testapp/backup/sub/old2.txt']);
+  });
+
+  it('prune does nothing when remote directory does not exist or in dry-run', async () => {
+    const missing = createFakePcs({
+      remoteExists: false,
+      remoteFiles: [{ path: '/apps/testapp/backup/old.txt', isdir: 0 }],
+    });
+    const missingSummary = await runBackup(missing.pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      prune: true,
+      manifestPath,
+      retry: fastRetry,
+    });
+    expect(missingSummary.pruned).toBe(0);
+    expect(missing.deletedPaths).toHaveLength(0);
+
+    const dry = createFakePcs({
+      remoteFiles: [{ path: '/apps/testapp/backup/old.txt', isdir: 0 }],
+    });
+    const drySummary = await runBackup(dry.pcs, localDir, 'backup', {
+      excludes: ['*.log'],
+      prune: true,
+      dryRun: true,
+      manifestPath,
+    });
+    expect(drySummary.pruned).toBe(0);
+    expect(dry.deletedPaths).toHaveLength(0);
   });
 });
 

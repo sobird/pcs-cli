@@ -45,7 +45,18 @@ function parseBody(data: unknown): URLSearchParams {
   return new URLSearchParams();
 }
 
-function metaHandler(stream: () => Readable) {
+function listItem(path: string) {
+  return {
+    server_filename: path.split('/').pop() ?? path,
+    server_ctime: 1,
+    server_mtime: 1,
+    size: 1,
+    isdir: 0 as const,
+    path,
+  };
+}
+
+function metaHandler(stream: () => Readable, md5?: string) {
   return (config: InternalAxiosRequestConfig): unknown => {
     if (config.url === '/xpan/file') {
       return { errno: 0, list: [{ fs_id: 123, path: '/apps/myapp/a.bin', isdir: 0 }] };
@@ -53,7 +64,14 @@ function metaHandler(stream: () => Readable) {
     if (config.url === '/xpan/multimedia') {
       return {
         errno: 0,
-        list: [{ fs_id: 123, dlink: 'https://d.pcs.baidu.com/file/abc?sign=1', size: 5 }],
+        list: [
+          {
+            fs_id: 123,
+            dlink: 'https://d.pcs.baidu.com/file/abc?sign=1',
+            size: 5,
+            ...(md5 === undefined ? {} : { md5 }),
+          },
+        ],
       };
     }
     return stream();
@@ -103,45 +121,6 @@ describe('PCSClient endpoints', () => {
     expect(requests[0].params).toMatchObject({ method: 'filemanager', opera: 'delete' });
     const body = parseBody(requests[0].data);
     expect(JSON.parse(body.get('filelist') ?? '[]')).toEqual(['/apps/myapp/a.txt', '/apps/myapp/b.txt']);
-  });
-
-  it('fetch uses the configured axios instance (baseURL)', async () => {
-    const client = new TestPCSClient('myapp', 'token');
-    const requests = mockAdapter(client, () => ({}));
-    const bareGet = spyOn(axios, 'get').mockRejectedValue(new Error('bare axios must not be used'));
-
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    await client.fetch('https://example.com/a.zip', '/save');
-
-    expect(bareGet).not.toHaveBeenCalled();
-    expect(requests).toHaveLength(1);
-    expect(requests[0].baseURL).toBe('https://pcs.baidu.com/rest/2.0');
-    expect(requests[0].url).toBe('/pcs/services/cloud_dl');
-    expect(requests[0].params).toMatchObject({
-      method: 'add_task',
-      access_token: 'token',
-      save_path: '/apps/myapp/save',
-      source_url: 'https://example.com/a.zip',
-    });
-  });
-
-  it('createSuperFile uses the configured axios instance (baseURL)', async () => {
-    const client = new TestPCSClient('myapp', 'token');
-    const requests = mockAdapter(client, () => ({}));
-    const bareGet = spyOn(axios, 'get').mockRejectedValue(new Error('bare axios must not be used'));
-
-    await client.createSuperFile('/big.bin', { block_list: ['a'] });
-
-    expect(bareGet).not.toHaveBeenCalled();
-    expect(requests).toHaveLength(1);
-    expect(requests[0].baseURL).toBe('https://pcs.baidu.com/rest/2.0');
-    expect(requests[0].url).toBe('/pcs/file');
-    expect(requests[0].params).toMatchObject({
-      method: 'createsuperfile',
-      access_token: 'token',
-      path: '/apps/myapp/big.bin',
-      param: JSON.stringify({ block_list: ['a'] }),
-    });
   });
 
   it('list calls xpan/file list with pagination options and clamps limit', async () => {
@@ -644,7 +623,33 @@ describe('PCSClient xpan file APIs', () => {
       checkfree: 1,
       checkexpire: 1,
     });
-    expect(result).toEqual({ quota: 1000, used: 400 });
+    expect(result).toEqual({ quota: 1000, used: 400, free: 100, expire: false });
+  });
+
+  it('listDirAll pages through results until a short page', async () => {
+    const client = new TestPCSClient('myapp', 'token');
+    const requests = mockAdapter(client, (config) => {
+      if (config.params?.start === 0) {
+        return { errno: 0, list: [listItem('/apps/myapp/a.txt'), listItem('/apps/myapp/b.txt')] };
+      }
+      return { errno: 0, list: [listItem('/apps/myapp/c.txt')] };
+    });
+
+    const result = await client.listDirAll('/docs', { limit: 2, order: 'name' });
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].params).toMatchObject({
+      dir: '/apps/myapp/docs',
+      start: 0,
+      limit: 2,
+      order: 'name',
+    });
+    expect(requests[1].params).toMatchObject({ start: 2, limit: 2 });
+    expect(result.list.map((item) => item.path)).toEqual([
+      '/apps/myapp/a.txt',
+      '/apps/myapp/b.txt',
+      '/apps/myapp/c.txt',
+    ]);
   });
 });
 
@@ -663,7 +668,7 @@ describe('PCSClient.download', () => {
     const client = new TestPCSClient('myapp', 'token');
     const requests = mockAdapter(
       client,
-      metaHandler(() => Readable.from([Buffer.from('hello')])),
+      metaHandler(() => Readable.from([Buffer.from('hello')]), '5d41402abc4b2a76b9719d911017c592'),
     );
     const local = join(dir, 'nested', 'out.bin');
 
@@ -694,6 +699,18 @@ describe('PCSClient.download', () => {
     });
 
     await expect(client.download('/a.bin', join(dir, 'out.bin'))).rejects.toThrow('errno -9');
+  });
+
+  it('rejects and removes the file when the downloaded md5 does not match', async () => {
+    const client = new TestPCSClient('myapp', 'token');
+    mockAdapter(
+      client,
+      metaHandler(() => Readable.from([Buffer.from('hello')]), '00000000000000000000000000000000'),
+    );
+    const local = join(dir, 'corrupted.bin');
+
+    await expect(client.download('/a.bin', local)).rejects.toThrow('MD5 mismatch');
+    expect(existsSync(local)).toBe(false);
   });
 
   it('rejects and removes the partial file when the response stream errors', async () => {

@@ -148,10 +148,14 @@ export const uploadCommand = new Command('upload')
   .option('-t --token [token]', 'access token')
   .option('--ondup <strategy>', 'duplicate strategy: fail, newcopy, overwrite', 'overwrite')
   .option('--force-slice', 'force three-step slice upload for small files')
+  .option('--concurrency <number>', 'concurrent slice uploads', Number, 1)
   .action(async (pattern, remote, options, { pcs }) => {
     const { ondup } = options;
     if (!isUploadOndup(ondup)) {
       throw new Error(`Invalid ondup strategy: ${ondup}. Expected one of: fail, newcopy, overwrite`);
+    }
+    if (!Number.isInteger(options.concurrency) || options.concurrency < 1) {
+      throw new Error('concurrency must be a positive integer');
     }
 
     const files = await glob(pattern, {
@@ -159,6 +163,10 @@ export const uploadCommand = new Command('upload')
     });
     for (const file of files) {
       // oxlint-disable-next-line no-await-in-loop
-      await uploadLocalFile(pcs, file, remote, { ondup, forceSlice: options.forceSlice === true });
+      await uploadLocalFile(pcs, file, remote, {
+        ondup,
+        forceSlice: options.forceSlice === true,
+        sliceConcurrency: options.concurrency,
+      });
     }
   });

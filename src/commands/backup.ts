@@ -13,10 +13,19 @@ import {
   writeManifest,
 } from '../utils/backup';
 import { PCS_HOME } from '../utils/constants';
+import { decodePath } from '../utils/display';
 import { md5OfRange } from '../utils/md5';
 import { isJsonMode, printJson } from '../utils/output';
 import { type RetryOptions } from '../utils/retry';
 import { uploadLocalFile, type UploadablePCS } from './upload';
+
+export interface BackupPCS extends UploadablePCS {
+  name?: string;
+  exists?: (path: string) => Promise<boolean>;
+  resolve?: (path: string) => string;
+  listTree?: (path: string) => Promise<Array<{ path: string; isdir: 0 | 1 }>>;
+  deleteMany?: (paths: string[]) => Promise<unknown>;
+}
 
 export interface BackupFileResult {
   path: string;
@@ -33,6 +42,8 @@ export interface BackupSummary {
   uploaded: number;
   skipped: number;
   failed: number;
+  pruned: number;
+  prunedPaths: string[];
   bytesUploaded: number;
   files: BackupFileResult[];
 }
@@ -40,6 +51,7 @@ export interface BackupSummary {
 export interface BackupOptions {
   excludes?: string[];
   dryRun?: boolean;
+  prune?: boolean;
   concurrency?: number;
   manifestPath?: string;
   sliceSize?: number;
@@ -47,7 +59,7 @@ export interface BackupOptions {
 }
 
 export async function runBackup(
-  pcs: UploadablePCS & { name?: string },
+  pcs: BackupPCS,
   local: string,
   remote: string,
   options: BackupOptions = {},
@@ -129,6 +141,44 @@ export async function runBackup(
 
   await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(files.length, 1)) }, () => worker()));
 
+  let prunedPaths: string[] = [];
+  if (options.prune === true && !dryRun) {
+    if (
+      pcs.exists === undefined ||
+      pcs.resolve === undefined ||
+      pcs.listTree === undefined ||
+      pcs.deleteMany === undefined
+    ) {
+      throw new Error('prune requires a full PCSClient');
+    }
+
+    if (await pcs.exists(remoteRoot)) {
+      const decodedRoot = decodePath(pcs.resolve(remoteRoot));
+      const localSet = new Set(files.map((file) => file.relativePath));
+      const remoteFiles = await pcs.listTree(remoteRoot);
+      const extras = remoteFiles
+        .filter((item) => item.isdir === 0)
+        .map((item) => {
+          const decodedPath = decodePath(item.path);
+          return {
+            path: decodedPath,
+            relativePath: posix.relative(decodedRoot, decodedPath),
+          };
+        })
+        .filter(
+          (item) => item.relativePath !== '' && !item.relativePath.startsWith('..') && !localSet.has(item.relativePath),
+        );
+
+      if (extras.length > 0) {
+        await pcs.deleteMany(extras.map((item) => item.path));
+        prunedPaths = extras.map((item) => item.relativePath);
+        for (const extra of extras) {
+          delete manifest.entries[extra.relativePath];
+        }
+      }
+    }
+  }
+
   if (!dryRun) {
     writeManifest(manifestPath, manifest);
   }
@@ -145,6 +195,8 @@ export async function runBackup(
     uploaded,
     skipped,
     failed,
+    pruned: prunedPaths.length,
+    prunedPaths,
     bytesUploaded,
     files: results,
   };
@@ -156,6 +208,7 @@ export const backupCommand = new Command('backup')
   .argument('<remote>', 'remote directory')
   .option('-x, --exclude <patterns>', 'comma-separated glob patterns to exclude')
   .option('--dry-run', 'show what would be uploaded without uploading')
+  .option('--prune', 'delete remote files that no longer exist locally')
   .option('--concurrency <number>', 'concurrent uploads', Number, 1)
   .option('--manifest <path>', 'manifest file path')
   .option('-t --token <token>', 'access token')
@@ -164,6 +217,7 @@ export const backupCommand = new Command('backup')
     const summary = await runBackup(pcs, local, remote, {
       excludes: parseExcludePatterns(options.exclude),
       dryRun: options.dryRun === true,
+      prune: options.prune === true,
       concurrency: options.concurrency,
       manifestPath: options.manifest,
     });
@@ -176,8 +230,11 @@ export const backupCommand = new Command('backup')
           console.log(`${chalk.red('FAILED')} ${file.path}: ${file.error ?? ''}`);
         }
       }
+      if (summary.pruned > 0) {
+        console.log(`${chalk.yellow('Pruned')} ${summary.prunedPaths.join(', ')}`);
+      }
       console.log(
-        `${chalk.green('Backup complete')} total=${summary.total} uploaded=${summary.uploaded} skipped=${summary.skipped} failed=${summary.failed} bytes=${summary.bytesUploaded}${summary.dryRun ? ' (dry-run)' : ''}`,
+        `${chalk.green('Backup complete')} total=${summary.total} uploaded=${summary.uploaded} skipped=${summary.skipped} failed=${summary.failed} pruned=${summary.pruned} bytes=${summary.bytesUploaded}${summary.dryRun ? ' (dry-run)' : ''}`,
       );
     }
 

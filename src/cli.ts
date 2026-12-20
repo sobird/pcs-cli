@@ -8,7 +8,6 @@ import {
   initCommand,
   deleteCommand,
   downloadCommand,
-  fetchCommand,
   listCommand,
   metaCommand,
   quotaCommand,
@@ -77,7 +76,6 @@ program
   .addCommand(listCommand)
   .addCommand(metaCommand)
   .addCommand(quotaCommand)
-  .addCommand(fetchCommand)
   .addCommand(deleteCommand)
   .addCommand(uploadCommand)
   .addCommand(refreshCommand)

@@ -1,46 +1,6 @@
 /**
  * Baidu PCS API types.
  */
-export interface PCSNode {
-  app_id: number;
-  black_tag: number;
-  category: number;
-  ctime: number;
-  from_type: number;
-  fs_id: number;
-  isdelete: number;
-  isdir: 0 | 1;
-  local_ctime: number;
-  local_mtime: number;
-  mtime: number;
-  oper_id: number;
-  owner_id: number;
-  owner_type: number;
-  path: string;
-  real_category: string;
-  server_ctime: number;
-  server_filename: string;
-  server_mtime: number;
-  share: 0;
-  size: number;
-  status: number;
-  tkbind_id: number;
-  user_id: number;
-  wpfile: number;
-}
-
-export interface PCSMeta extends PCSNode {
-  extent_int3: number;
-  extent_int8: number;
-  extent_tinyint1: number;
-  extent_tinyint2: number;
-  extent_tinyint3: number;
-  extent_tinyint4: number;
-  ifhassubdir: 0 | 1;
-  privacy: 0 | 1;
-  source: 0 | 1;
-  videotag: number;
-}
 
 // 用户信息
 export interface OAuthUserInfo {
@@ -57,6 +17,8 @@ export interface OAuthUserInfo {
 export interface PCSQuotaResponse {
   quota: number;
   used: number;
+  free?: number;
+  expire?: boolean;
 }
 
 export interface QuotaApiResponse extends PCSApiErrorData {
@@ -64,11 +26,6 @@ export interface QuotaApiResponse extends PCSApiErrorData {
   used: number;
   free?: number;
   expire?: boolean;
-}
-
-export interface PCSMetaResponse {
-  list: [PCSMeta];
-  request_id: number;
 }
 
 interface PCSListFile {

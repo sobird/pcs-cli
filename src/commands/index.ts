@@ -2,7 +2,6 @@ export * from './init';
 export * from './list';
 export * from './meta';
 export * from './quota';
-export * from './fetch';
 export * from './delete';
 export * from './upload';
 export * from './refresh';

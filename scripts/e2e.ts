@@ -65,6 +65,7 @@ interface BackupSummary {
   uploaded: number;
   skipped: number;
   failed: number;
+  pruned: number;
   bytesUploaded: number;
 }
 
@@ -275,6 +276,19 @@ async function main(): Promise<void> {
     const backupList = runJson<FileItem[]>(['list', backupRemote, '--tree']);
     assert.ok(backupList.some((item) => item.path.endsWith('backup-src/b1.txt')));
     assert.ok(backupList.some((item) => item.path.endsWith('backup-src/sub/b2.txt')));
+    rmSync(join(backupSource, 'sub/b2.txt'));
+    const backupPruned = runJson<BackupSummary>([
+      'backup',
+      backupSource,
+      backupRemote,
+      '--manifest',
+      backupManifest,
+      '--prune',
+    ]);
+    assert.equal(backupPruned.pruned, 1);
+    assert.equal(backupPruned.failed, 0);
+    const backupListAfterPrune = runJson<FileItem[]>(['list', backupRemote, '--tree']);
+    assert.ok(!backupListAfterPrune.some((item) => item.path.endsWith('backup-src/sub/b2.txt')));
 
     step('batch delete files');
     const deleted = runJson<FileManagerResult>(['rm', `${remoteDir}/moved.txt`, `${remoteDir}/${bigName}`]);

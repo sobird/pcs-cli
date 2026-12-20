@@ -3,15 +3,16 @@ import { Command } from 'commander';
 import { isJsonMode, printJson } from '../utils/output';
 
 export const metaCommand = new Command('meta')
-  .description('get path meta')
+  .description('get file meta by path')
   .argument('[path]', 'meta path', '/')
+  .option('--dlink', 'include download link')
   .option('-t --token [token]', 'access token')
   .action(async (path, options, command) => {
     const { pcs } = command;
-    const { list } = await pcs.meta(path);
+    const meta = await pcs.fileMeta(path, { dlink: options.dlink === true });
     if (isJsonMode(command)) {
-      printJson(list[0]);
+      printJson(meta);
       return;
     }
-    console.log(list[0]);
+    console.log(meta);
   });

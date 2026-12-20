@@ -21,7 +21,7 @@
 ## 环境要求
 
 - Node.js `>= 20`（运行 CLI）
-- Bun `>= 1.4.5`（仅开发、构建与测试）
+- Bun `>= 1.5.0`（仅开发、构建与测试）
 - 已创建百度网盘开放平台应用，获取 `name`、`key`、`secret`：[创建应用][create-app-url] / [应用列表][app-list-url]
 
 ## 安装
@@ -53,9 +53,8 @@ pcs list --json
 Commands:
   init [options]                          initialize baidu pcs
   list|ll [options] [path]                list directory contents
-  meta [options] [path]                   get path meta
+  meta [options] [path]                   get file meta by path
   quota [options]                         check your pcs status
-  fetch [options] <url> [remote]          offline download
   delete|rm [options] <remote...>         delete remote file(s)
   upload [options] [pattern] [remote]     upload local file
   refresh [options]                       refresh token
@@ -133,6 +132,7 @@ pcs list /docs --tree
 ```
 
 - `--tree`：递归列出整个子树（`listall`，自动按 `cursor` 翻页）
+- `--all`：自动按 `start` 翻页拉取当前目录全部条目（与 `--tree` 互斥）
 - `--start` / `--limit`：分页（limit 上限 1000）
 - `--order name|time|size`、`--desc`：排序
 - `--folder`：只列目录
@@ -152,16 +152,17 @@ pcs search report --no-recursive
 
 ### meta / metas
 
-- `meta [path]`：按路径查询元信息（旧版 PCS 接口，兼容保留）
+- `meta [path]`：按路径查询文件元信息（xpan `method=meta`，仅支持文件路径；`--dlink` 返回下载直链）
 - `metas <fsid...>`：按 `fs_id` 批量查询（`/xpan/multimedia?method=filemetas`）
 
 ```sh
 pcs meta /docs/a.txt
+pcs meta /docs/a.txt --dlink
 pcs metas 123456789
 pcs metas 123456789 987654321 --dlink
 ```
 
-`metas` 支持 `--dlink`（下载直链）、`--thumb`（缩略图）、`--extra`（额外信息）。
+`meta` / `metas` 支持 `--dlink`（下载直链）；`metas` 另支持 `--thumb`（缩略图）、`--extra`（额外信息）。
 
 ### category
 
@@ -213,24 +214,18 @@ pcs upload archive.tgz /backup
 pcs upload --ondup newcopy
 # 小文件也强制走三步分片上传
 pcs upload --force-slice
+# 分片并发上传
+pcs upload --concurrency 3
 ```
 
 ### download
 
-通过 `filemetas` 获取 dlink 后流式下载（dlink 会 302 到 CDN 节点，自动跟随）：
+通过 `filemetas` 获取 dlink 后流式下载（dlink 会 302 到 CDN 节点，自动跟随；若接口返回有效 MD5 会在下载完成后校验，不匹配则删除本地文件并报错）：
 
 ```sh
 # 默认递归下载应用根目录下所有文件到当前目录
 pcs download
 pcs download /docs ./docs
-```
-
-### fetch
-
-离线下载（旧版 `cloud_dl` 接口，可能不可用）：
-
-```sh
-pcs fetch <url> [remote]
 ```
 
 ## 文件管理
@@ -283,6 +278,7 @@ pcs backup ~/Documents /backup/docs --exclude "*.log,build/**" --concurrency 3 -
 - 文件大小与 mtime 相同直接跳过；mtime 变化但 MD5 相同时跳过上传并更新清单
 - 单个文件失败不会中断其他文件，结束后以非零退出码返回；下次运行只重试变化/失败的文件
 - `--concurrency` 控制上传并发，`--dry-run` 仅输出计划（`planned`）
+- `--prune`：删除远端目录中本地已不存在的文件（危险操作，永久删除，会在上传完成后执行；`--dry-run` 下不执行）
 
 ### 定时备份
 
@@ -386,7 +382,7 @@ src/
 [license-url]: https://github.com/sobird/pcs/blob/master/LICENSE
 [node]: https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white
 [node-url]: https://nodejs.org/
-[bun]: https://img.shields.io/badge/bun-1.4.5-f9f1e1?logo=bun&logoColor=black
+[bun]: https://img.shields.io/badge/bun-1.5.0-f9f1e1?logo=bun&logoColor=black
 [bun-url]: https://bun.sh/
 [size]: https://packagephobia.com/badge?p=@sobird/pcs
 [size-url]: https://packagephobia.com/result?p=@sobird/pcs
